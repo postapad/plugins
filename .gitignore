@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.pem
+!signing/plugin-signing.pub.pem
 *.key
 *.private
 .env
