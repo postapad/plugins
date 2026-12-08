@@ -4,6 +4,7 @@ import { createPublicKey, verify } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DIST, ROOT, readZip, sri } from "./lib.mjs";
+import { rawPublicKey } from "./sign.mjs";
 
 const problems = [];
 const pubPath = join(ROOT, "signing", "plugin-signing.pub.pem");
@@ -25,8 +26,16 @@ for (const e of index.plugins) {
   if (e.signed) {
     const sig = files.get("signature");
     if (!sig) problems.push(`${e.file}: index says signed but no signature`);
-    else if (pub && !verify(null, files.get("manifest.json"), pub, Buffer.from(sig.toString("utf8").trim(), "base64")))
-      problems.push(`${e.file}: bad signature`);
+    else {
+      let o = null;
+      try { o = JSON.parse(sig.toString("utf8")); } catch { /* reported below */ }
+      if (!o || o.v !== 1 || o.alg !== "ed25519" || typeof o.key !== "string" || typeof o.sig !== "string")
+        problems.push(`${e.file}: signature file is not {"v":1,"alg":"ed25519","key","sig"}`);
+      else if (pub && !Buffer.from(o.key, "base64").equals(rawPublicKey(pub)))
+        problems.push(`${e.file}: signed with a key other than signing/plugin-signing.pub.pem`);
+      else if (!verify(null, files.get("manifest.json"), createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(o.key, "base64")]), format: "der", type: "spki" }), Buffer.from(o.sig, "base64")))
+        problems.push(`${e.file}: bad signature`);
+    }
   } else if (files.has("signature")) problems.push(`${e.file}: has signature but index says unsigned`);
 }
 if (problems.length) { console.error(problems.join("\n")); process.exit(1); }

@@ -17,6 +17,25 @@ signing/                     public key only
 
 The folder name must equal the manifest `id`. `hello-sample` is a minimal plugin to copy.
 
+## Writing a plugin
+
+The host loads `main.js` as a module and calls its exported `activate(port)` once, with the plugin's `MessagePort`. `shared/rpc.js` is a small dependency-free client for that port; import it with a relative path and the build bundles it into your `main.js` (so it needs esbuild, see Building):
+
+```js
+import { connect } from "../../../shared/rpc.js";
+
+export async function activate(port) {
+  const host = connect(port);
+  const hello = await host.hello();                       // first call: announces the API version, returns locale etc.
+  const snap = await host.call("notes.snapshot", {});     // any host method; rejects with RpcError (err.code)
+  host.on("notes.changed", (delta) => { /* ... */ });     // host events; returns an unsubscribe function
+  host.handle("command.run", ({ command }) => { /* ... */ }); // answer a host request (may be async)
+  host.emit("editor.activity", { typing: true });         // send an event to the host
+}
+```
+
+`call`, `on`, `handle` and `emit` use the same message shapes and error codes as `@postapad/plugin-api` (`docs/PLUGINS.md` in the Postapad repository); method and event names and their params come from that document. The client answers the host's `ping` itself. `hello-sample` shows the minimum.
+
 ## Building
 
 Needs Node 22 or later and nothing else for plugins whose `src/main.js` has no imports.
@@ -46,7 +65,7 @@ Maintainer steps:
 3. Sign a release build locally:
    `POSTAPAD_PLUGIN_KEY_FILE=/path/to/postapad-plugin-signing.pem npm run build && npm run sign` (or set `POSTAPAD_PLUGIN_KEY` to the PEM text, e.g. from a secret).
 
-The signature file is the base64 ed25519 signature over the exact bytes of `manifest.json`; since the manifest hashes every file, it covers the whole package.
+The signature file is `{"v":1,"alg":"ed25519","key":"<base64 raw public key>","sig":"<base64 signature>"}`, the signature being over the exact bytes of `manifest.json`; the key id the app trusts is the first 16 hex characters of SHA-256 of the raw key (`keygen` prints it); since the manifest hashes every file, it covers the whole package.
 
 ## CI
 
