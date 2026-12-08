@@ -1,5 +1,5 @@
 // Gantt state and host traffic: loads the snapshot, follows changes, and writes dates with items.apply.
-// `client` is { call(method, params), on(event, listener) } (the SDK client or src/rpc.js).
+// `client` is { call(method, params), on(event, listener) } (the SDK client or shared/rpc.js).
 import { applyPatch, buildRows } from "./model.js";
 import { localDay } from "./dates.js";
 

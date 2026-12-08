@@ -21,8 +21,4 @@ test/               unit tests against the plugin-api fake host
 
 ## Tests
 
-The tests use `@postapad/plugin-api/testing` from a Postapad checkout (default `../postapad` next to this repository, or set `POSTAPAD_DIR`). From the repository root:
-
-```
-node <postapad>/node_modules/vitest/vitest.mjs run --config plugins/kanban/vitest.config.mjs
-```
+From the repository root: `npm test -- plugins/kanban` (all plugins: `npm test`). The tests use the plugin API's fake host from a Postapad checkout, see the root README (`POSTAPAD_CHECKOUT`).

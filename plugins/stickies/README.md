@@ -23,4 +23,4 @@ Mobile sticky-note wall: pinned notes (or one group or topic) as a grid of stick
 
 ## Tests
 
-The tests need `@postapad/plugin-api`, which lives in the Postapad repository, so they run there: copy or link `test/` into a Postapad workspace whose vitest resolves `@postapad/plugin-api/testing` and the plugin sources (see `test/README.md`).
+From the repository root: `npm test -- plugins/stickies` (all plugins: `npm test`). The tests use the plugin API's fake host from a Postapad checkout, see the root README (`POSTAPAD_CHECKOUT`).

@@ -12,8 +12,4 @@ A timeline of notes and items that have a start and/or due date.
 
 ## Tests
 
-The tests use the plugin API's in-memory fake host. They run with Vitest from a Postapad checkout:
-
-```
-POSTAPAD_CHECKOUT=/path/to/postapad npx --prefix "$POSTAPAD_CHECKOUT" vitest run --root plugins/gantt --config vitest.config.mjs
-```
+From the repository root: `npm test -- plugins/gantt` (all plugins: `npm test`). The tests use the plugin API's fake host from a Postapad checkout, see the root README (`POSTAPAD_CHECKOUT`).

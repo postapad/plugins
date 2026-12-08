@@ -11,6 +11,7 @@
     "verify": "node scripts/verify.mjs",
     "sign": "node scripts/sign.mjs sign",
     "keygen": "node scripts/sign.mjs keygen",
+    "test": "node scripts/test.mjs",
     "ci": "node scripts/build.mjs && node scripts/check.mjs && node scripts/verify.mjs"
   }
 }

@@ -120,3 +120,12 @@ describe("helpers", () => {
     expect(insertAt(["a", "b"], "z", 9, "@z")).toEqual(["a", "b", "z"]);
   });
 });
+
+describe("readKeyValue with the host keys map", () => {
+  it("prefers summary.keys and falls back to the mirror", () => {
+    const note = { id: "n1", topics: [], keys: { status: "doing" } };
+    expect(readKeyValue(note, "status", { n1: "todo" })).toBe("doing");
+    expect(readKeyValue({ id: "n1", topics: [] }, "status", { n1: "todo" })).toBe("todo");
+    expect(readKeyValue({ id: "n2", topics: [], keys: {} }, "status", {})).toBe(null);
+  });
+});

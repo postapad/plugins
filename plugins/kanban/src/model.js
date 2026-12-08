@@ -107,7 +107,7 @@ export function parseQuery(query) {
 
 // ---- grouping ---------------------------------------------------------------------------------
 
-/** Value of a note key as the board sees it; custom keys come from the plugin's own mirror. */
+/** Value of a note key as the board sees it; custom keys come from the host's `keys` map when it reports one, else from the plugin's own mirror. */
 export function readKeyValue(note, key, mirror) {
   switch (key) {
     case "color":
@@ -121,7 +121,7 @@ export function readKeyValue(note, key, mirror) {
     case "topics":
       return note.topics[0] ?? null;
     default:
-      return mirror?.[note.id] ?? null;
+      return note.keys?.[key] ?? mirror?.[note.id] ?? null;
   }
 }
 

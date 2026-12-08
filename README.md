@@ -50,6 +50,15 @@ Plugins that import other modules are bundled with [esbuild](https://esbuild.git
 
 Each package is a zip of `manifest.json`, the bundled files, `LICENSE` and, when signed, `signature`. Output is reproducible: the same sources give the same bytes. `index.json` lists id, version, API version, publisher, permissions, network origins, file name, size and `sha256-<base64>` hash for each package.
 
+## Tests
+
+```
+npm test                       # every plugin's unit tests
+npm test -- plugins/kanban     # one plugin (extra arguments go to vitest)
+```
+
+Tests use `@postapad/plugin-api/testing` (the in-memory fake host) and vitest, both taken from a Postapad checkout with its dependencies installed. `vitest.config.mjs` at the root aliases `@postapad/plugin-api`, `@postapad/plugin-api/testing` and `vitest` to that checkout; point `POSTAPAD_CHECKOUT` at it (default `../postapad`, next to this repository). Test files live in `plugins/<id>/test/` and need no DOM.
+
 ## Bundle policy
 
 Plugin frames have no network of their own. `check` fails the build when a bundle uses `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `importScripts`, `eval`, `new Function`, dynamic `import()`, or HTML-string APIs such as `innerHTML`, or contains a URL whose origin is not listed in the manifest `net`. Use the host's brokered `net.fetch` for network access.

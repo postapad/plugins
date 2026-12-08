@@ -1,9 +1,11 @@
 // Entry point: draws the sticky wall into the frame's document with createElement and adopted style sheets.
+import { connect } from "../../../shared/rpc.js";
 import { createController } from "./controller.js";
 import { mount } from "./vnode.js";
 import { CSS, SCHEMES } from "./styles.js";
 
-export async function activate(client) {
+export async function activate(port) {
+  const client = connect(port);
   const hello = await client.hello();
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(CSS);

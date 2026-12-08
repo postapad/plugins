@@ -1,11 +1,13 @@
-// Kanban plugin entry. The host calls activate() with the plugin client once the sandbox frame is up.
+// Kanban plugin entry. The host calls activate(port) with the plugin's MessagePort.
+import { connect } from "../../../shared/rpc.js";
 
 import { Controller, addBoard } from "./controller.js";
 import { makeT } from "./i18n.js";
 import { applyStyles, applyTheme } from "./styles.js";
 import { mount } from "./view.js";
 
-export async function activate(client) {
+export async function activate(port) {
+  const client = connect(port);
   const hello = await client.hello();
   const t = makeT(hello.locale);
 

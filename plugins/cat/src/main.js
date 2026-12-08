@@ -1,5 +1,6 @@
 // The cat: lives in the strip under the note list. Cosmetic only. It learns one thing about the user, "typing on/off"
 // (editor.activity), and never sees note text. Needs and look are kept in the plugin's own storage.
+import { connect } from "../../../shared/rpc.js";
 import { h, mount } from "./dom.js";
 import styles from "./cat-base-css.js";
 import { CatArt, Bowl, Box, Heart } from "./CatArt.tsx";
@@ -36,45 +37,10 @@ let lang = "en";
 const t = (s) => (lang.startsWith("ko") && KO[s]) || s;
 
 // ---- host channel (the plugin protocol of docs/PLUGINS.md, section 5)
-let port = null;
-let nextId = 1;
-const pending = new Map();
-const listeners = new Map();
+let host = null;
 let onCommand = null;
-
-function call(method, params) {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    port.postMessage({ id, method, params });
-  });
-}
-function on(event, fn) {
-  if (!listeners.has(event)) listeners.set(event, new Set());
-  listeners.get(event).add(fn);
-}
-function receive(e) {
-  const m = e.data;
-  if (!m || typeof m !== "object") return;
-  if (typeof m.event === "string") {
-    for (const fn of listeners.get(m.event) ?? []) fn(m.data);
-  } else if (typeof m.method === "string") {
-    const reply = (body) => port.postMessage({ id: m.id, ...body });
-    if (m.method === "ping") reply({ result: {} });
-    else if (m.method === "command.run" && onCommand) {
-      Promise.resolve(onCommand(m.params && m.params.id)).then(
-        () => reply({ result: {} }),
-        () => reply({ error: { code: "failed" } }),
-      );
-    } else reply({ error: { code: "unsupported" } });
-  } else {
-    const p = pending.get(m.id);
-    if (!p) return;
-    pending.delete(m.id);
-    if (m.error) p.reject(new Error(m.error.code));
-    else p.resolve(m.result);
-  }
-}
+const call = (method, params) => host.call(method, params);
+const on = (event, fn) => host.on(event, fn);
 
 async function getStored(key) {
   try {
@@ -622,11 +588,10 @@ const isEditable = (el) => !!el && (el.isContentEditable || ["TEXTAREA", "SELECT
 const inside = (e, sel) => e.target instanceof Element && !!e.target.closest(sel);
 
 // ---- boot
-export async function activate(p) {
-  port = p;
-  port.onmessage = receive;
-  port.start?.();
-  const hello = await call("plugin.hello", { api: "1.0" });
+export async function activate(port) {
+  host = connect(port);
+  host.handle("command.run", (params) => (onCommand ? onCommand(params && params.id) : Promise.reject(new Error("unsupported"))));
+  const hello = await host.hello();
   lang = hello.locale || "en";
   const applyTheme = (th) => {
     const rs = document.documentElement.style;
