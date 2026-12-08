@@ -1,0 +1,16 @@
+{
+  "name": "postapad-plugins",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "verify": "node scripts/verify.mjs",
+    "sign": "node scripts/sign.mjs sign",
+    "keygen": "node scripts/sign.mjs keygen",
+    "ci": "node scripts/build.mjs && node scripts/check.mjs && node scripts/verify.mjs"
+  }
+}

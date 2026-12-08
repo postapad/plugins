@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.postapad-plugin binary
+*.png binary
+*.zip binary

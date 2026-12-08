@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build packages and index
+        run: node scripts/build.mjs
+      - name: Check bundles (no network APIs, no HTML sinks)
+        run: node scripts/check.mjs
+      - name: Verify hashes and index
+        run: node scripts/verify.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugins-dist
+          path: |
+            dist/*.postapad-plugin
+            dist/index.json

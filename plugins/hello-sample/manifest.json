@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "id": "hello-sample",
+  "name": { "en": "Hello sample", "ko": "안녕 샘플" },
+  "description": { "en": "A minimal plugin that shows a greeting. Copy it to start your own.", "ko": "인사말을 보여 주는 가장 작은 플러그인입니다. 복사해서 시작하세요." },
+  "version": "0.1.0",
+  "api": "1.0",
+  "publisher": "postapad",
+  "license": "MIT",
+  "main": "main.js",
+  "permissions": [],
+  "contributes": {
+    "views": [{ "id": "hello", "title": { "en": "Hello", "ko": "안녕" }, "placement": ["side", "pane"] }]
+  }
+}
