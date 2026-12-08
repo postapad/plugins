@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install esbuild (bundles plugins that import modules)
+        run: npm install --no-save --no-package-lock esbuild@0.28.2
       - name: Build packages and index
         run: node scripts/build.mjs
       - name: Check bundles (no network APIs, no HTML sinks)

@@ -8,7 +8,12 @@ import { filterChoices, moveInOrder, normalizePrefs, stickyColors, wallNotes } f
 import { createPress } from "../src/press.js";
 import { findAll, textOf } from "../src/vnode.js";
 
-const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as unknown;
+// The source manifest has no "files" (the build adds the hashes); the fake host needs them.
+const HASH = `sha256-${"A".repeat(43)}=`;
+const manifest = {
+  ...JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")),
+  files: { "main.js": HASH, "assets/icon.svg": HASH },
+} as unknown;
 const A = "01FAKE00000000000000000001";
 const B = "01FAKE00000000000000000002";
 const C = "01FAKE00000000000000000003";

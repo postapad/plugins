@@ -43,7 +43,8 @@ describe("rows and shapes", () => {
     const byLabel = groupRows(rows, { groupBy: "label" }, "None");
     expect(byLabel.map((g) => g.title)).toEqual(["wip", "None"]);
     const byTopic = groupRows(rows, { groupBy: "topic" }, "None");
-    expect(byTopic.map((g) => g.title)).toEqual(["work", "None"]);
+    // Item rows inherit the note's topics, so every row here is in "work".
+    expect(byTopic.map((g) => g.title)).toEqual(["work"]);
   });
 });
 
