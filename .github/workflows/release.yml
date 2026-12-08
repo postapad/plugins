@@ -1,0 +1,66 @@
+name: Release
+# Pushing a tag v<package.json version> builds, signs and verifies every plugin package and publishes them as a GitHub
+# Release (the .postapad-plugin files and index.json). The private key is the secret POSTAPAD_PLUGIN_KEY of the
+# environment "plugin-signing", which only v* tags may use; only the signing step sees it.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: plugin-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: postapad/.github/actions/checkout-sha256@02e3712ecda27c030bbbb5f9003c7a9fbd8091c0 # shared sha256 checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Tag matches package.json version
+        run: |
+          want="v$(node -p 'require("./package.json").version')"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json ($want)"
+            exit 1
+          fi
+      - name: Public key is committed
+        run: test -s signing/plugin-signing.pub.pem
+      - name: Install esbuild (bundles plugins that import modules)
+        run: npm install --no-save --no-package-lock esbuild@0.28.2
+      - name: Build packages and index
+        run: node scripts/build.mjs
+      - name: Check bundles (no network APIs, no HTML sinks)
+        run: node scripts/check.mjs
+      - name: Sign
+        env:
+          POSTAPAD_PLUGIN_KEY: ${{ secrets.POSTAPAD_PLUGIN_KEY }}
+        run: |
+          if [ -z "$POSTAPAD_PLUGIN_KEY" ]; then
+            echo "::error::secret POSTAPAD_PLUGIN_KEY is not set in the plugin-signing environment"
+            exit 1
+          fi
+          node scripts/sign.mjs sign
+      - name: Verify hashes, index and signatures
+        run: |
+          node scripts/verify.mjs
+          node -e 'const i=require("./dist/index.json"); const u=i.plugins.filter(p=>!p.signed); if(u.length){console.error("unsigned:",u.map(p=>p.id).join(", ")); process.exit(1)}'
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Signed first-party Postapad plugins."
+            echo
+            echo "서명된 Postapad 기본 플러그인입니다."
+            echo
+            echo "| Plugin | Version | SHA-256 |"
+            echo "| --- | --- | --- |"
+            node -e 'for (const p of require("./dist/index.json").plugins) console.log(`| ${p.id} | ${p.version} | \`${p.sha256}\` |`)'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            dist/*.postapad-plugin dist/index.json
