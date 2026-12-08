@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "id": "stickies",
+  "name": { "en": "Stickies", "ko": "스티커 메모" },
+  "description": {
+    "en": "Your pinned notes as a wall of colourful stickies, made for the phone.",
+    "ko": "고정한 노트를 색색의 스티커로 모아 보는 휴대폰용 화면입니다."
+  },
+  "version": "0.1.0",
+  "api": "1.0",
+  "publisher": "postapad",
+  "license": "MIT",
+  "main": "main.js",
+  "permissions": ["notes.read", "notes.read.text", "items.write", "storage"],
+  "contributes": {
+    "views": [{ "id": "wall", "title": { "en": "Stickies", "ko": "스티커 메모" }, "placement": ["pane", "side"] }]
+  }
+}
