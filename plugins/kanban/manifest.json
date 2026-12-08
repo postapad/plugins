@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "kanban",
+  "name": { "en": "Kanban", "ko": "칸반" },
+  "description": { "en": "Board of labels, checkboxes or a note key", "ko": "라벨, 체크박스, 노트 속성으로 나누는 보드" },
+  "version": "1.0.0",
+  "api": "1.0",
+  "publisher": "postapad",
+  "license": "MIT",
+  "main": "main.js",
+  "permissions": ["notes.read", "items.write", "storage"],
+  "net": [],
+  "contributes": {
+    "views": [{ "id": "board", "title": { "en": "Kanban", "ko": "칸반" }, "placement": ["side", "pane"] }],
+    "commands": [{ "id": "kanban.newBoard", "title": { "en": "New board", "ko": "새 보드" }, "menu": "view" }]
+  }
+}
