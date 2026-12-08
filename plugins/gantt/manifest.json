@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "id": "gantt",
+  "name": { "en": "Gantt", "ko": "간트" },
+  "description": {
+    "en": "Timeline of notes and items with start and due dates; drag bars to reschedule",
+    "ko": "시작일과 마감일이 있는 노트와 항목을 타임라인으로 보고 끌어서 일정을 바꿉니다"
+  },
+  "version": "0.1.0",
+  "api": "1.0",
+  "publisher": "postapad",
+  "license": "MIT",
+  "main": "main.js",
+  "permissions": ["notes.read", "items.write", "storage"],
+  "contributes": {
+    "views": [{ "id": "chart", "title": { "en": "Gantt", "ko": "간트" }, "placement": ["side", "pane"] }]
+  }
+}
