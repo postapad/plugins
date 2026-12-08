@@ -3,8 +3,8 @@
 //   node scripts/sign.mjs sign                         sign dist/*.postapad-plugin in place
 // Key input: POSTAPAD_PLUGIN_KEY_FILE (path to a PKCS#8 PEM) or POSTAPAD_PLUGIN_KEY (the PEM text, e.g. a CI secret).
 // The signature file is {"v":1,"alg":"ed25519","key":"<base64 raw public key>","sig":"<base64 of the 64-byte signature>"},
-// the signature being over the exact bytes of manifest.json. The key id the app shows is the first 16 hex characters
-// of SHA-256 of the raw key (printed by keygen and sign).
+// the signature being over the exact bytes of manifest.json. The key id the app trusts is the full SHA-256 of the raw key
+// (64 hex characters, printed by keygen and sign): the app compares all of it, never a prefix.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as edSign } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -16,7 +16,7 @@ export function rawPublicKey(key) {
   return (key.type === "public" ? key : createPublicKey(key)).export({ type: "spki", format: "der" }).subarray(-32);
 }
 
-export const keyId = (raw) => createHash("sha256").update(raw).digest("hex").slice(0, 16);
+export const keyId = (raw) => createHash("sha256").update(raw).digest("hex");
 
 export function signBytes(bytes, pem) {
   const priv = createPrivateKey(pem);

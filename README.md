@@ -74,7 +74,7 @@ Maintainer steps:
 3. Sign a release build locally:
    `POSTAPAD_PLUGIN_KEY_FILE=/path/to/postapad-plugin-signing.pem npm run build && npm run sign` (or set `POSTAPAD_PLUGIN_KEY` to the PEM text, e.g. from a secret).
 
-The signature file is `{"v":1,"alg":"ed25519","key":"<base64 raw public key>","sig":"<base64 signature>"}`, the signature being over the exact bytes of `manifest.json`; the key id the app trusts is the first 16 hex characters of SHA-256 of the raw key (`keygen` prints it); since the manifest hashes every file, it covers the whole package.
+The signature file is `{"v":1,"alg":"ed25519","key":"<base64 raw public key>","sig":"<base64 signature>"}`, the signature being over the exact bytes of `manifest.json`; the key id the app trusts is the full SHA-256 of the raw key (64 hex characters) (`keygen` prints it); since the manifest hashes every file, it covers the whole package.
 
 ## CI
 
