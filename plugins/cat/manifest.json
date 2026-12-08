@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "id": "cat",
+  "name": { "en": "Cat", "ko": "고양이" },
+  "description": {
+    "en": "A little cat that lives in the strip under the note list. It naps, plays, eats and likes to be petted.",
+    "ko": "노트 목록 아래 띠에 사는 작은 고양이입니다. 낮잠도 자고, 놀고, 밥도 먹고, 쓰다듬어 주면 좋아해요."
+  },
+  "version": "0.1.0",
+  "api": "1.0",
+  "publisher": "postapad",
+  "license": "MIT",
+  "main": "main.js",
+  "permissions": ["storage", "editor.activity"],
+  "contributes": {
+    "slots": [{ "id": "strip", "slot": "sidebar.bottom", "title": { "en": "Cat", "ko": "고양이" } }],
+    "commands": [
+      { "id": "summon", "title": { "en": "Summon cat", "ko": "고양이 부르기" }, "menu": "view" },
+      { "id": "feed", "title": { "en": "Feed cat", "ko": "고양이 밥 주기" }, "menu": "view" },
+      { "id": "placeBowl", "title": { "en": "Place bowl", "ko": "밥그릇 놓기" }, "menu": "view" },
+      { "id": "removeBowl", "title": { "en": "Remove bowl", "ko": "밥그릇 치우기" }, "menu": "view" },
+      { "id": "treat", "title": { "en": "Give cat a treat", "ko": "고양이에게 간식 주기" }, "menu": "view" },
+      { "id": "hide", "title": { "en": "Hide cat for 1 hour", "ko": "고양이 1시간 숨기기" }, "menu": "view" },
+      { "id": "status", "title": { "en": "Cat status", "ko": "고양이 상태" }, "menu": "view" }
+    ]
+  }
+}
