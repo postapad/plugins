@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "id": "ots-anchor",
+  "name": { "en": "OpenTimestamps anchor", "ko": "OpenTimestamps 앵커" },
+  "description": {
+    "en": "Stamps the head of your history ledger with public OpenTimestamps calendars, only when you press Stamp. Keeps the proof for later.",
+    "ko": "기록 원장의 머리 값을 공개 OpenTimestamps 캘린더에 찍습니다. '찍기'를 누를 때만 동작하며 증명 파일을 보관합니다."
+  },
+  "version": "0.1.0",
+  "api": "1.0",
+  "publisher": "postapad",
+  "license": "MIT",
+  "main": "main.js",
+  "permissions": ["ledger.head", "net", "storage"],
+  "net": [
+    "https://alice.btc.calendar.opentimestamps.org",
+    "https://bob.btc.calendar.opentimestamps.org",
+    "https://finney.calendar.eternitywall.com"
+  ],
+  "contributes": {
+    "views": [{ "id": "anchor", "title": { "en": "OpenTimestamps", "ko": "OpenTimestamps" }, "placement": ["side", "pane"] }],
+    "exporters": [{ "id": "proofs", "title": { "en": "OpenTimestamps proofs (.ots)", "ko": "OpenTimestamps 증명 (.ots)" }, "extension": ".ots" }]
+  }
+}
