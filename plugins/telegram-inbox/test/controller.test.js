@@ -26,20 +26,44 @@ describe("pairing", () => {
     expect(JSON.stringify(host.storageData?.() ?? {})).not.toContain("AGE-SECRET-KEY");
   });
 
-  it("refuses an address the plugin may not reach, and a bad one", async () => {
-    const { ctl, inbox } = await setup();
-    await ctl.startPair("https://other.example", "Desk");
-    expect(ctl.pairError).toBe("origin-not-granted");
+  it("asks the app to allow the chosen host and pairs once it is active", async () => {
+    const { host, ctl, inbox } = await setup({ userOrigins: {} });
+    expect(ctl.userOrigin).toBeNull();
+    inbox.inactive = true; // the app answers unavailable until it restarts
+    await ctl.startPair(ORIGIN, "Desk");
+    expect(ctl.userOrigin).toBe(ORIGIN);
+    expect(host.userOrigin("host")).toBe(ORIGIN);
+    expect(ctl.pairError).toBe("restart-needed");
+    expect(ctl.account).toBeNull();
+    host.reload();
+    inbox.inactive = false;
+    await ctl.startPair(ORIGIN, "Desk");
+    expect(ctl.pairError).toBeNull();
+    expect(ctl.pending).toBe(true);
+    expect(inbox.devices).toHaveLength(1);
+  });
+
+  it("reports a declined or invalid host and contacts nothing", async () => {
+    const { ctl, inbox } = await setup({ userOrigins: {}, originDialog: () => false });
+    await ctl.startPair(ORIGIN, "Desk");
+    expect(ctl.pairError).toBe("origin-declined");
     await ctl.startPair("https://x.example/path", "Desk");
     expect(ctl.pairError).toBe("bad-origin");
+    await ctl.startPair("http://example.com", "Desk");
+    expect(ctl.pairError).toBe("bad-origin");
     expect(inbox.calls).toEqual([]);
+  });
+
+  it("shows the origin the user chose before", async () => {
+    const { ctl } = await setup();
+    expect(ctl.userOrigin).toBe(ORIGIN);
   });
 
   it("resumes a pending pairing with the same token after a restart", async () => {
     const { client, ctl, inbox } = await setup();
     await ctl.startPair(ORIGIN, "Desk");
     const token = ctl.account.token;
-    const second = new Controller(client, [ORIGIN], { timers: false, sleep: async () => {} });
+    const second = new Controller(client, { timers: false, sleep: async () => {} });
     await second.start();
     expect(second.pending).toBe(true);
     expect(second.account.token).toBe(token);
@@ -206,7 +230,7 @@ describe("crash safety", () => {
     expect(ctl.error).toBe("unavailable");
     expect(inbox.has(id)).toBe(true);
     inbox.failAck = 0;
-    const again = new Controller(client, [ORIGIN], { timers: false, sleep: async () => {} });
+    const again = new Controller(client, { timers: false, sleep: async () => {} });
     await again.start();
     expect(host.appended).toHaveLength(1);
     expect(inbox.acks).toEqual([{ id, outcome: "placed", note: SHOP }]);
@@ -220,7 +244,7 @@ describe("crash safety", () => {
     await ctl.refresh();
     await client.call("storage.delete", { key: "placements", scope: "device" });
     inbox.failAck = 0;
-    const again = new Controller(client, [ORIGIN], { timers: false, sleep: async () => {} });
+    const again = new Controller(client, { timers: false, sleep: async () => {} });
     await again.start();
     expect(host.appended).toHaveLength(1);
     expect(inbox.acks).toHaveLength(1);

@@ -93,6 +93,7 @@ export class FakeInboxHost {
   claimOf(id) { return this.messages.find((m) => m.id === id)?.claim ?? null; }
 
   async fetch(req) {
+    if (this.inactive) throw new Error("unavailable");
     const url = new URL(req.url);
     const path = url.pathname.replace("/v1/inbox/", "");
     const method = req.method ?? "GET";
@@ -172,11 +173,11 @@ export class FakeInboxHost {
 }
 
 /** A fake plugin host with the plugin manifest, the corpus notes, a fake inbox and a controller. */
-export async function setup({ notes = corpus.notes, groups = corpus.groups, groupDialog, deviceStorage, inbox = new FakeInboxHost(), rateLimits = false, now, ...ctlOpts } = {}) {
+export async function setup({ notes = corpus.notes, groups = corpus.groups, groupDialog, deviceStorage, userOrigins = { host: ORIGIN }, originDialog = () => true, inbox = new FakeInboxHost(), rateLimits = false, now, ...ctlOpts } = {}) {
   const { host, client } = await startFakePlugin({
-    manifest: manifest(), notes, groups, groupDialog, deviceStorage, fetch: (req) => inbox.fetch(req), rateLimits, ...(now ? { now } : {}),
+    manifest: manifest(), notes, groups, groupDialog, deviceStorage, userOrigins, originDialog, fetch: (req) => inbox.fetch(req), rateLimits, ...(now ? { now } : {}),
   });
-  const ctl = new Controller(client, [ORIGIN], { timers: false, sleep: async () => {}, ...ctlOpts });
+  const ctl = new Controller(client, { timers: false, sleep: async () => {}, ...ctlOpts });
   await ctl.start();
   return { host, client, ctl, inbox };
 }

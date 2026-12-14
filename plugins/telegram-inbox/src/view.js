@@ -139,11 +139,12 @@ export function mount(ctl, { t, client, locale }) {
   function settingsPane() {
     const a = ctl.account;
     const box = h("div", { class: "box" });
-    const origin = h("input", { type: "text", id: "host", value: ctl.prefs.origin, autocomplete: "off", spellcheck: "false", disabled: Boolean(a) });
+    const origin = h("input", { type: "text", id: "host", value: ctl.userOrigin ?? ctl.prefs.origin, autocomplete: "off", spellcheck: "false", disabled: Boolean(a) });
     const name = h("input", { type: "text", id: "dev", value: ctl.prefs.deviceName, autocomplete: "off", maxlength: "64", disabled: Boolean(a) });
     if (!a) {
       box.append(
         h("label", { class: "field", for: "host" }, t("hostUrl"), origin, h("span", { class: "small" }, t("hostHint"))),
+        h("div", { class: "small" }, ctl.userOrigin ? t("currentHost", { origin: ctl.userOrigin }) : t("noHost")),
         h("label", { class: "field", for: "dev" }, t("deviceName"), name),
         h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => ctl.startPair(origin.value, name.value) }, t("pair"))));
     } else if (ctl.pending) {

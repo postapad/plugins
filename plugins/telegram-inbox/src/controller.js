@@ -13,6 +13,7 @@ const POLL_MS = 2000;
 const BACKOFF_BASE_MS = 30000;
 const ACK_TRIES = 4;
 
+export const SLOT = "host";
 const DEFAULT_PREFS = { origin: "", deviceName: "", autoPlace: true, intervalMin: DEFAULT_INTERVAL_MIN };
 
 const codeOf = (err) => (err && (err.code || err.message)) || "failed";
@@ -20,12 +21,12 @@ const clip = (s, n) => [...String(s)].slice(0, n).join("");
 
 export class Controller {
   /**
-   * client: plugin RPC client. net: origins granted to the plugin (hello.net).
+   * client: plugin RPC client. The host origin is the user's choice for the manifest slot "host" (net.requestOrigin).
    * opts: { now, sleep, timers (false in tests), deviceName }.
    */
-  constructor(client, net = [], opts = {}) {
+  constructor(client, opts = {}) {
     this.client = client;
-    this.net = net;
+    this.userOrigin = null;
     this.now = opts.now ?? (() => Date.now());
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.useTimers = opts.timers !== false;
@@ -74,6 +75,7 @@ export class Controller {
     const prefs = await this.load("prefs");
     this.prefs = { ...DEFAULT_PREFS, ...(prefs && typeof prefs === "object" ? prefs : {}) };
     this.account = (await this.load("account")) ?? null;
+    try { this.userOrigin = (await this.client.call("net.userOrigin", { slot: SLOT })).origin; } catch { this.userOrigin = null; }
     const placed = await this.load("placements");
     this.placements = Array.isArray(placed) ? placed : [];
     this.emit();
@@ -102,12 +104,23 @@ export class Controller {
   startPair(originText, deviceName) {
     return this.enqueue(async () => {
       this.pairError = null;
-      const origin = normalizeOrigin(originText);
+      let origin = normalizeOrigin(originText);
       if (!origin) { this.pairError = "bad-origin"; this.emit(); return; }
-      if (!this.net.includes(origin)) { this.pairError = "origin-not-granted"; this.emit(); return; }
       try {
+        // The app asks the user to confirm this exact origin in its own dialog.
+        try { origin = (await this.client.call("net.requestOrigin", { slot: SLOT, origin })).origin; } catch (err) {
+          this.pairError = err.code === "declined" ? "origin-declined" : err.code === "invalid" ? "bad-origin" : codeOf(err);
+          this.emit();
+          return;
+        }
+        this.userOrigin = origin;
+        try { await makeApi(this.client, origin).info(); } catch (err) {
+          // A just-granted origin is active only after the app restarts (the app answers unavailable); no network looks the same.
+          this.pairError = err instanceof ApiError ? codeOf(err) : "restart-needed";
+          this.emit();
+          return;
+        }
         const name = clip((deviceName || this.defaultName).trim() || this.defaultName, 64);
-        await makeApi(this.client, origin).info();
         const { identity, recipient } = await newKeyPair();
         const token = newToken();
         this.prefs = { ...this.prefs, origin, deviceName: name };

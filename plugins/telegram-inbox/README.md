@@ -19,4 +19,4 @@ src/view.js         DOM (createElement and textContent only)
 test/               shared fixtures (test/fixtures) and a fake inbox host
 ```
 
-The manifest `net` lists one origin because the manifest format needs one; set it to the address of your own host before installing.
+The host address is a user-chosen network origin (manifest `netUser` slot `host`): the settings ask the app to allow it, the app shows its own confirmation, and the origin is usable after the app restarts.

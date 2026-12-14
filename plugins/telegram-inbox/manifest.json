@@ -12,7 +12,7 @@
   "license": "MIT",
   "main": "main.js",
   "permissions": ["net", "notes.read", "notes.create", "notes.append", "storage"],
-  "net": ["http://localhost:8787"],
+  "netUser": [{ "id": "host", "label": "Inbox host" }],
   "contributes": {
     "views": [{ "id": "inbox", "title": { "en": "Inbox", "ko": "받은 편지함" }, "placement": ["side", "pane"] }],
     "commands": [{ "id": "telegram-inbox.fetch", "title": { "en": "Fetch Telegram inbox", "ko": "텔레그램 받은 편지함 가져오기" }, "menu": "view" }]

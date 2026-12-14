@@ -10,7 +10,7 @@ export async function activate(port) {
   const client = connect(port);
   const hello = await client.hello("1.1");
   const t = makeT(hello.locale);
-  const ctl = new Controller(client, hello.net, { deviceName: "Postapad" });
+  const ctl = new Controller(client, { deviceName: "Postapad" });
 
   if (hello.surface.kind !== "view") {
     // A hidden frame only serves the "Fetch now" command: one fetch, then place what has a clear target.
