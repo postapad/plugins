@@ -4,7 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
@@ -13,5 +15,8 @@
     "keygen": "node scripts/sign.mjs keygen",
     "test": "node scripts/test.mjs",
     "ci": "node scripts/build.mjs && node scripts/check.mjs && node scripts/verify.mjs"
+  },
+  "dependencies": {
+    "age-encryption": "0.3.1"
   }
 }
