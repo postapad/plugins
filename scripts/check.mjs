@@ -19,7 +19,9 @@ export function checkBundle(id, source, manifest) {
   const problems = [];
   for (const [re, label] of BANNED) if (re.test(source)) problems.push(`${id}: uses ${label}`);
   const declared = new Set((manifest.net ?? []).map((o) => o.toLowerCase()));
-  for (const url of source.match(URL_RE) ?? []) {
+  // Whole-line comments (documentation links) are not network access; code lines are still scanned in full.
+  const code = source.split(/\r?\n/).filter((l) => !/^(\/\/|\/\*|\*)/.test(l.trim())).join("\n");
+  for (const url of code.match(URL_RE) ?? []) {
     if (NAMESPACE_OK.test(url)) continue;
     let origin;
     try { origin = new URL(url).origin.toLowerCase(); } catch { origin = url; }
