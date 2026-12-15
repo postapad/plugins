@@ -6,7 +6,7 @@
     "en": "Collect messages you send to your own Telegram bot and place them in notes",
     "ko": "내 텔레그램 봇에 보낸 메시지를 모아 노트에 넣습니다"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": "1.1",
   "publisher": "postapad",
   "license": "MIT",
