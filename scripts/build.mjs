@@ -22,7 +22,7 @@ async function bundle(esbuild, entry, outfile, id) {
   if (esbuild) {
     await esbuild.build({
       entryPoints: [entry], outfile, bundle: true, format: "esm", platform: "browser", target: "es2022",
-      minify: false, legalComments: "none", sourcemap: false, logLevel: "warning",
+      minify: false, legalComments: "external", sourcemap: false, logLevel: "warning",
     });
     return;
   }
@@ -53,7 +53,9 @@ export async function buildAll() {
     }
     copyFileSync(existsSync(join(dir, "LICENSE")) ? join(dir, "LICENSE") : join(ROOT, "LICENSE"), join(stage, "LICENSE"));
     const files = {};
-    for (const f of [main, ...assets.map((a) => "assets/" + a)].sort()) files[f] = sri(readFileSync(join(stage, f)));
+    // esbuild moves license comments of bundled dependencies to <main>.LEGAL.txt; ship it (listed in "files", so hashed and signed).
+    const legal = existsSync(join(stage, main + ".LEGAL.txt")) ? [main + ".LEGAL.txt"] : [];
+    for (const f of [main, ...legal, ...assets.map((a) => "assets/" + a)].sort()) files[f] = sri(readFileSync(join(stage, f)));
     const out = { ...manifest, files };
     const manifestBytes = Buffer.from(JSON.stringify(out, null, 2) + "\n", "utf8");
     writeFileSync(join(stage, "manifest.json"), manifestBytes);

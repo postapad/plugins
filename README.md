@@ -61,6 +61,8 @@ Tests use `@postapad/plugin-api/testing` (the in-memory fake host) and vitest, b
 
 ## Bundle policy
 
+License comments of bundled dependencies are written by esbuild to `<main>.LEGAL.txt` next to the bundle and shipped in the package (listed in `files`); the bundle check scans only the code.
+
 Plugin frames have no network of their own. `check` fails the build when a bundle uses `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `importScripts`, `eval`, `new Function`, dynamic `import()`, or HTML-string APIs such as `innerHTML`, or contains a URL whose origin is not listed in the manifest `net`. Use the host's brokered `net.fetch` for network access.
 
 ## Signing
