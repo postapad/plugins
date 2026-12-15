@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
 permissions:
   contents: read
@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: Install dependencies
+        run: npm ci
       - name: Install esbuild (bundles plugins that import modules)
         run: npm install --no-save --no-package-lock esbuild@0.28.2
       - name: Build packages and index
@@ -21,6 +23,16 @@ jobs:
         run: node scripts/check.mjs
       - name: Verify hashes and index
         run: node scripts/verify.mjs
+      - name: Repository tests
+        run: node --test test/*.test.mjs
+      - name: Get a Postapad checkout (plugin API and vitest for the plugin tests)
+        run: |
+          git clone --depth 1 https://github.com/postapad/postapad.git "$RUNNER_TEMP/postapad"
+          npm ci --ignore-scripts --prefix "$RUNNER_TEMP/postapad"
+      - name: Plugin tests
+        run: npm test
+        env:
+          POSTAPAD_CHECKOUT: ${{ runner.temp }}/postapad
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugins-dist
