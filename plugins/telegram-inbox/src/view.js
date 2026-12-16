@@ -196,8 +196,9 @@ export function mount(session, { t, client, locale }) {
     if (document.activeElement && document.activeElement.tagName === "SELECT") { dirty = true; return; }
     render();
   };
-  let off = ctl.onChange(onChange);
+  // The view mounts before session.init() has built the first controller, so ctl is null until the first swap.
+  let off = ctl ? ctl.onChange(onChange) : () => {};
   session.onSwap((next) => { off(); ctl = next; off = ctl.onChange(onChange); expanded.clear(); render(); });
   document.addEventListener("focusout", () => { if (dirty) setTimeout(() => { if (dirty) render(); }, 0); });
-  render();
+  if (ctl) render();
 }

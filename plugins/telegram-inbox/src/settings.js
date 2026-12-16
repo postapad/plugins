@@ -140,7 +140,7 @@ export async function mountSettings({ client, t, locale, deviceName }) {
       default: break;
     }
     if (d.token) {
-      if (replacing) box.append(...tokenForm(), d.connectError ? err(d.connectError) : null);
+      if (replacing) box.append(...tokenForm(), ...(d.connectError ? [err(d.connectError)] : []));
       if (s === "net-off") box.append(h("div", { class: "error", role: "alert" }, t("netOff")));
       if (s === "webhook") {
         box.append(h("div", {}, t("webhook")));
@@ -197,7 +197,7 @@ export async function mountSettings({ client, t, locale, deviceName }) {
       h("div", { class: "small" }, [d.lastFetch ? t("stateLastFetch", { time: fmt(d.lastFetch) }) : null, t("waitingHere", { n: d.items.length })].filter(Boolean).join(" · ")),
       h("label", { class: "field" }, h("span", {}, h("input", { type: "checkbox", checked: d.prefs.autoPlace, onchange: (e) => d.setPrefs({ autoPlace: e.target.checked }) }), " ", t("autoPlace"))),
       d.full ? h("div", { class: "error", role: "status" }, t("full")) : null,
-    ];
+    ].filter(Boolean); // Element.append(null) would write the text "null"
   }
 
   function render() {
