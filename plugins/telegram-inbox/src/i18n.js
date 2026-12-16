@@ -1,7 +1,7 @@
 // Plugin UI strings, English and Korean. Anything else falls back to English.
 
 const EN = {
-  inbox: "Inbox", settings: "Settings", refresh: "Refresh", fetching: "Fetching…", lastFetch: "Last fetch {time}",
+  inbox: "Inbox", settings: "Settings", refresh: "Refresh", fetching: "Fetching…", lastFetch: "Last fetch {time}", listening: "Listening · last checked {time}",
   never: "not yet", empty: "Nothing waiting in your inbox.", notPaired: "Not connected yet. Open the settings to connect.",
   revoked: "This device was removed at the host. Unpair, then pair again.",
   received: "Received {time}", unreadable: "This message could not be opened ({code}).",
@@ -69,7 +69,7 @@ const EN = {
   clearConfirm: "Delete all {n} processed entries? Your notes are not changed.",
 };
 const KO = {
-  inbox: "받은 편지함", settings: "설정", refresh: "새로 고침", fetching: "가져오는 중…", lastFetch: "마지막 확인 {time}",
+  inbox: "받은 편지함", settings: "설정", refresh: "새로 고침", fetching: "가져오는 중…", lastFetch: "마지막 확인 {time}", listening: "실시간으로 받는 중 · 마지막 확인 {time}",
   never: "아직 없음", empty: "받은 편지함이 비어 있습니다.", notPaired: "아직 연결되지 않았습니다. 설정을 열어 연결하세요.",
   revoked: "이 기기는 호스트에서 삭제되었습니다. 연결을 해제한 뒤 다시 연결하세요.",
   received: "받은 시각 {time}", unreadable: "이 메시지를 열 수 없습니다 ({code}).",

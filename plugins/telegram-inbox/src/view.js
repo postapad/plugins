@@ -164,7 +164,7 @@ export function mount(session, { t, client, locale }) {
     const status = ctl.error && !ctl.revoked && ctl.mode !== "direct"
       ? h("div", { class: "status err", role: "status" }, t("fetchFailed", { code: ctl.error }))
       : h("div", { class: "status", role: "status" },
-        ctl.fetching ? t("fetching") : t("lastFetch", { time: ctl.lastFetch ? fmt(ctl.lastFetch) : t("never") }));
+        ctl.fetching ? t("fetching") : t(ctl.listening ? "listening" : "lastFetch", { time: ctl.lastFetch ? fmt(ctl.lastFetch) : t("never") }));
     const parts = [status];
     if (ctl.mode === "direct") {
       parts.push(directBanner());

@@ -672,3 +672,56 @@ describe("history of processed messages (direct mode)", () => {
     expect(ctl.fetching).toBe(false);
   });
 });
+
+describe("long poll and refresh", () => {
+  const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it("calls the idle long-poll wait listening, not fetching, and keeps Refresh usable", async () => {
+    const { ctl, tg } = await linked();
+    const g = gate();
+    tg.next.push(async () => { await g.p; });
+    const poll = ctl.pollOnce();
+    await tick();
+    expect(ctl.listening).toBe(true);
+    expect(ctl.fetching).toBe(false);
+    g.open();
+    await poll;
+    expect(ctl.listening).toBe(false);
+    expect(ctl.fetching).toBe(false);
+  });
+
+  it("shows fetching while a batch is processed", async () => {
+    const { ctl, tg } = await linked();
+    tg.add({ text: "hello" });
+    const seen = [];
+    ctl.onChange(() => seen.push([ctl.listening, ctl.fetching]));
+    await ctl.pollOnce();
+    expect(seen).toContainEqual([false, true]);
+    expect(ctl.items).toHaveLength(1);
+  });
+
+  it("Refresh waits for the poll on the way, never reads beside it, then checks at once", async () => {
+    const { ctl, tg } = await linked();
+    const g = gate();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    tg.next.push(async () => { inFlight += 1; maxInFlight = Math.max(maxInFlight, inFlight); await g.p; inFlight -= 1; });
+    const poll = ctl.pollOnce();
+    await tick();
+    tg.add({ text: "arrived late" });
+    const refresh = ctl.refresh();
+    await tick();
+    expect(ctl.fetching).toBe(true);
+    expect(tg.calls.filter((c) => c.method === "getUpdates")).toHaveLength(1); // no second reader yet
+    g.open();
+    await poll;
+    await refresh;
+    const reads = tg.calls.filter((c) => c.method === "getUpdates");
+    expect(reads).toHaveLength(2);
+    expect(reads[1].params.timeout).toBe(0);
+    expect(maxInFlight).toBe(1);
+    expect(ctl.items.map((i) => i.message.text)).toEqual(["arrived late"]);
+    expect(ctl.fetching).toBe(false);
+  });
+});

@@ -61,6 +61,11 @@ export class DirectController extends Controller {
     this.holdsLease = false;
     this.pairOnly = Boolean(opts.pairOnly); // the settings page: reads Telegram only while a pairing code is shown
     this.wantLoop = false;
+    this.listening = false;  // a long-poll wait is on the way: the view says "Listening", not "Fetching"
+    this.refreshing = false;
+    this.manualWait = false;
+    this.pollDone = null;
+    this.finishPoll = null;
     this.suspended = false;  // the settings page: the mode is Bot host
   }
 
@@ -301,6 +306,7 @@ export class DirectController extends Controller {
    */
   async pollOnce(opts = {}) {
     if (this.polling || this.disposed) return "idle";
+    if (this.manualWait && !opts.manual) return "idle"; // a Refresh is waiting for the poll on the way: it goes next
     try {
       await this.enqueue(() => this.reloadState());
       if (!this.eligible) return "idle";
@@ -317,7 +323,11 @@ export class DirectController extends Controller {
 
   async pollLocked({ timeout = 15 } = {}) {
     this.polling = true;
-    this.fetching = true;
+    // An idle long-poll wait is "listening", not "fetching": only a check that does not wait (Refresh, Fetch now) or the
+    // processing of a batch counts as fetching.
+    this.listening = timeout > 0;
+    this.fetching = timeout === 0;
+    this.pollDone = new Promise((resolve) => { this.finishPoll = resolve; });
     this.emit();
     try {
       const offset = await this.load("direct.offset");
@@ -332,7 +342,12 @@ export class DirectController extends Controller {
       this.offline = false;
       this.error = null;
       this.lastFetch = this.now();
-      if (Array.isArray(updates) && updates.length) await this.enqueue(() => this.processUpdates(updates, this.token));
+      this.listening = false;
+      if (Array.isArray(updates) && updates.length) {
+        this.fetching = true;
+        this.emit();
+        await this.enqueue(() => this.processUpdates(updates, this.token));
+      }
       return "ok";
     } catch (err) {
       this.error = codeOf(err);
@@ -340,7 +355,9 @@ export class DirectController extends Controller {
       return "failed";
     } finally {
       this.polling = false;
+      this.listening = false;
       this.fetching = false;
+      this.finishPoll?.();
       this.emit();
     }
   }
@@ -382,13 +399,19 @@ export class DirectController extends Controller {
 
   /** "Fetch now": reads the waiting messages from disk, and asks Telegram once without waiting (unless a poll is on the way). */
   async refresh() {
+    if (this.refreshing) return;
+    this.refreshing = true;
     this.fetching = true;
     this.emit();
     try {
       try { await this.enqueue(() => this.syncItems({ notes: true })); } catch { /* shown by the next poll */ }
       await this.loadPlacements().catch(() => {});
-      if (!this.polling) await this.pollOnce({ timeout: 0 });
-    } finally { this.fetching = false; }
+      // The long poll on the way cannot be cut short (net.fetch has no abort), and a second getUpdates beside it would
+      // break the single-reader rule. So the loop holds back, the poll ends by itself (15 s at most), and the check follows at once.
+      this.manualWait = true;
+      if (this.polling) await this.pollDone;
+      await this.pollOnce({ timeout: 0, manual: true });
+    } finally { this.manualWait = false; this.refreshing = false; this.fetching = false; }
     this.emit();
   }
 
