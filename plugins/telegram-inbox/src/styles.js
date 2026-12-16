@@ -47,10 +47,11 @@ button { cursor: pointer; }
 .btn.icon.spin svg { animation: tg-spin 1s linear infinite; }
 @keyframes tg-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .btn.icon.spin svg { animation: none; } }
-.history { border-top: 1px solid var(--border, #8884); padding: 8px 10px; max-height: 50%; overflow: auto; display: grid; gap: 8px; align-content: start; }
-.history .head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.history .head .title { font-weight: 600; }
-.history .spacer { flex: 1; }
+.panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--border, #8884); }
+.tab { min-height: 32px; padding: 3px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted, #666); }
+.tab[aria-selected=true] { color: var(--text, CanvasText); font-weight: 600; border-bottom-color: var(--accent, #2563eb); }
+.history { flex: 1; min-height: 0; padding: 10px; overflow: auto; display: grid; gap: 8px; align-content: start; }
 .history .note { font-size: 12px; color: var(--text-muted, #666); }
 .card.done { opacity: .75; background: transparent; }
 .card.done .tag { font-size: 12px; font-weight: 600; color: var(--text-muted, #666); }

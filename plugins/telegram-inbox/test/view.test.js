@@ -122,3 +122,91 @@ describe("Inbox entry", () => {
     expect(calls).toEqual([["append", "a", "1"], ["discard", "a"]]);
   });
 });
+
+describe("Inbox tabs", () => {
+  afterEach(() => { delete globalThis.document; });
+  const done = (id, text) => ({ id, text, received: "2026-12-16T09:00:00Z", at: Date.parse("2026-12-16T10:00:00Z"), kind: "discarded" });
+  const walk = (n, out = []) => { out.push(n); (n.children ?? []).forEach((c) => c.children && walk(c, out)); return out; };
+  const setup = (over = {}, stored = null) => {
+    const body = installDom();
+    const store = [];
+    const client = { call: async (m, p) => { if (m === "storage.set") store.push(p); return { value: m === "storage.get" ? stored : undefined }; } };
+    let listener = () => {};
+    const ctl = fakeController({ processed: [done("p1", "old one"), done("p2", "old two")], onChange: (fn) => { listener = fn; return () => {}; }, ...over });
+    mount({ ctl, onSwap: () => () => {} }, { t: makeT("en"), client, locale: "en" });
+    const tab = (label) => walk(body).find((n) => n.attrs.role === "tab" && n.textContent.startsWith(label));
+    return { body, ctl, store, tab, fire: () => listener(), flush: () => new Promise((r) => setTimeout(r, 0)) };
+  };
+
+  it("shows two tabs with counts; the waiting list is the default and the archive is not drawn", () => {
+    const { body, tab } = setup();
+    expect(walk(body).find((n) => n.attrs.role === "tablist")).toBeDefined();
+    expect(tab("Inbox").textContent).toBe("Inbox 1");
+    expect(tab("Processed").textContent).toBe("Processed 2");
+    expect(tab("Inbox").attrs["aria-selected"]).toBe("true");
+    expect(tab("Processed").attrs["aria-selected"]).toBe("false");
+    expect(tab("Inbox").attrs["aria-controls"]).toBe("panel-inbox");
+    expect(body.textContent).toContain("waiting message one");
+    expect(body.textContent).not.toContain("old one");
+  });
+
+  it("switches to the archive, stores the choice, and keeps the refresh button on both tabs", () => {
+    const { body, tab, store } = setup();
+    tab("Processed").listeners.click();
+    expect(store).toEqual([{ key: "ui.tab", value: "archive", scope: "device" }]);
+    expect(body.textContent).toContain("old one");
+    expect(body.textContent).toContain("Clear processed");
+    expect(body.textContent).not.toContain("waiting message one");
+    expect(tab("Processed").attrs["aria-selected"]).toBe("true");
+    expect(walk(body).filter((n) => n.attrs["aria-label"] === "Refresh")).toHaveLength(1);
+  });
+
+  it("moves between tabs with the arrow keys, Home and End", () => {
+    const { tab, store } = setup();
+    const press = (label, key) => tab(label).listeners.keydown({ key, preventDefault() {} });
+    press("Inbox", "ArrowRight");
+    expect(tab("Processed").attrs["aria-selected"]).toBe("true");
+    press("Processed", "ArrowRight");
+    expect(tab("Inbox").attrs["aria-selected"]).toBe("true");
+    press("Inbox", "End");
+    expect(tab("Processed").attrs["aria-selected"]).toBe("true");
+    press("Processed", "Home");
+    expect(tab("Inbox").attrs["aria-selected"]).toBe("true");
+    press("Inbox", "ArrowLeft");
+    expect(tab("Processed").attrs["aria-selected"]).toBe("true");
+    expect(store.length).toBe(5);
+  });
+
+  it("an entry that gets processed leaves the first tab and shows up in the second", () => {
+    const { body, ctl, tab, fire } = setup();
+    ctl.processed = [done("p3", "just handled"), ...ctl.processed];
+    ctl.items = [];
+    fire();
+    expect(tab("Inbox").textContent).toBe("Inbox 0");
+    expect(tab("Processed").textContent).toBe("Processed 3");
+    expect(body.textContent).not.toContain("waiting message one");
+    tab("Processed").listeners.click();
+    expect(body.textContent).toContain("just handled");
+  });
+
+  it("restores the stored tab", async () => {
+    const { body, tab, flush } = setup({}, "archive");
+    await flush();
+    expect(tab("Processed").attrs["aria-selected"]).toBe("true");
+    expect(body.textContent).toContain("old one");
+  });
+
+  it("deletes and clears entries from the archive only after confirmation", () => {
+    const calls = [];
+    const { body, tab } = setup({ deleteHistory: (id) => calls.push(["del", id]), clearHistory: () => calls.push(["clear"]) });
+    tab("Processed").listeners.click();
+    const btn = (label) => walk(body).find((n) => n.tag === "button" && n.textContent.trim() === label);
+    walk(body).find((n) => n.tag === "button" && n.textContent.trim() === "Delete").listeners.click();
+    expect(calls).toEqual([["del", "p1"]]);
+    btn("Clear processed").listeners.click();
+    expect(calls.length).toBe(1);
+    expect(body.textContent).toContain("Delete all 2 processed entries");
+    walk(body).filter((n) => n.tag === "button" && n.textContent.trim() === "Delete").shift().listeners.click();
+    expect(calls.at(-1)).toEqual(["clear"]);
+  });
+});

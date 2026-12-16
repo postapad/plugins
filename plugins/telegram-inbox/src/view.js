@@ -16,7 +16,9 @@ export function mount(session, { t, client, locale }) {
   const body = h("div", { class: "app" });
   document.body.replaceChildren(body);
   let dirty = false;
-  let historyOpen = true;
+  let tab = "inbox"; // "inbox" | "archive", remembered per device under ui.tab
+  const TAB_KEY = "ui.tab";
+  let chosen = false;
   let confirmingClear = false;
   const expanded = new Set();
   const fmt = (iso) => {
@@ -91,13 +93,8 @@ export function mount(session, { t, client, locale }) {
 
   function historySection() {
     const list = ctl.processed;
-    if (!list.length) return null;
-    const head = h("div", { class: "head" },
-      h("span", { class: "title" }, t("historyTitle", { n: list.length })),
-      h("span", { class: "spacer" }),
-      h("button", { class: "btn", type: "button", "aria-expanded": historyOpen ? "true" : "false", onclick: () => { historyOpen = !historyOpen; render(); } }, historyOpen ? t("historyHide") : t("historyShow")));
-    const parts = [head];
-    if (historyOpen) {
+    const parts = [];
+    if (list.length) {
       parts.push(h("div", { class: "note" }, t("historyKeeps", { n: HISTORY_MAX })));
       if (confirmingClear) {
         parts.push(h("div", { class: "row", role: "alertdialog" }, h("span", {}, t("clearConfirm", { n: list.length })),
@@ -107,8 +104,37 @@ export function mount(session, { t, client, locale }) {
         parts.push(h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: () => { confirmingClear = true; render(); } }, t("clearProcessed"))));
       }
       parts.push(...list.map(doneCard));
+    } else {
+      parts.push(h("div", { class: "state" }, t("emptyArchive")));
     }
-    return h("div", { class: "history" }, parts);
+    return h("div", { class: "history", role: "tabpanel", id: "panel-archive", "aria-labelledby": "tab-archive" }, parts);
+  }
+
+  function selectTab(next, focus) {
+    if (next === tab) { if (focus) document.getElementById?.(`tab-${next}`)?.focus?.(); return; }
+    tab = next;
+    chosen = true;
+    confirmingClear = false;
+    client.call("storage.set", { key: TAB_KEY, value: tab, scope: "device" }).catch(() => {});
+    render();
+    if (focus) setTimeout(() => body.querySelector?.(`#tab-${next}`)?.focus?.(), 0);
+  }
+
+  function tabs() {
+    const defs = [["inbox", t("tabInbox"), ctl.items.length], ["archive", t("tabArchive"), ctl.processed.length]];
+    const buttons = defs.map(([key, label, n], i) => h("button", {
+      class: "tab", type: "button", role: "tab", id: `tab-${key}`, "aria-controls": `panel-${key}`,
+      "aria-selected": tab === key ? "true" : "false", tabindex: tab === key ? "0" : "-1",
+      onclick: () => selectTab(key),
+      onkeydown: (e) => {
+        const to = e.key === "ArrowRight" ? (i + 1) % defs.length : e.key === "ArrowLeft" ? (i + defs.length - 1) % defs.length
+          : e.key === "Home" ? 0 : e.key === "End" ? defs.length - 1 : -1;
+        if (to < 0) return;
+        e.preventDefault?.();
+        selectTab(defs[to][0], true);
+      },
+    }, `${label} ${n}`));
+    return h("div", { class: "tabs", role: "tablist", "aria-label": t("tabsLabel") }, buttons);
   }
 
   const searching = new Map(); // item id -> the text typed in its note search, while the search is open
@@ -215,7 +241,9 @@ export function mount(session, { t, client, locale }) {
         class: "btn icon" + (ctl.fetching ? " spin" : ""), type: "button", title: t("refresh"), "aria-label": t("refresh"),
         "aria-busy": ctl.fetching ? "true" : "false", disabled: ctl.fetching || !ctl.paired, onclick: () => ctl.refresh(),
       }, icon(["M21 12a9 9 0 1 1-2.64-6.36", "M21 3v6h-6"])));
-    body.replaceChildren(...[bar, ...inboxPane(), historySection()].filter(Boolean));
+    const panel = tab === "archive" ? historySection()
+      : h("div", { class: "panel", role: "tabpanel", id: "panel-inbox", "aria-labelledby": "tab-inbox" }, inboxPane());
+    body.replaceChildren(bar, tabs(), panel);
   }
 
   const onChange = () => {
@@ -228,4 +256,8 @@ export function mount(session, { t, client, locale }) {
   session.onSwap((next) => { off(); ctl = next; off = ctl.onChange(onChange); expanded.clear(); render(); });
   document.addEventListener("focusout", () => { if (dirty) setTimeout(() => { if (dirty) render(); }, 0); });
   if (ctl) render();
+  client.call("storage.get", { key: TAB_KEY, scope: "device" }).then((r) => {
+    const v = r?.value;
+    if (!chosen && (v === "inbox" || v === "archive") && v !== tab) { tab = v; if (ctl) render(); }
+  }).catch(() => {});
 }
