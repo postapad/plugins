@@ -3,6 +3,7 @@
 
 import { forwardable, h, icon } from "./dom.js";
 import { HISTORY_MAX } from "./controller.js";
+import { entryModel, searchNotes } from "./entry.js";
 import { errorText } from "./i18n.js";
 
 export { h };
@@ -110,35 +111,61 @@ export function mount(session, { t, client, locale }) {
     return h("div", { class: "history" }, parts);
   }
 
+  const searching = new Map(); // item id -> the text typed in its note search, while the search is open
+  const trunc = (title) => ([...title].length > 28 ? [...title].slice(0, 27).join("") + "…" : title);
+
   function choices(item) {
+    const m = entryModel(item);
     const r = item.resolution;
     const reason = r.action === "ask" ? r.reason : "none";
-    const sel = h("select", { "aria-label": t("place"), onchange: (e) => { ctl.setSelected(item.id, e.target.value); sync(); } },
-      item.options.map((o) => h("option", { value: o.key, selected: o.key === item.selected }, optionLabel(o))));
+    const cls = (key) => "btn" + (m.primary === key ? " primary" : "");
     const groups = ctl.groupList;
-    const groupSel = h("select", { "aria-label": t("pickGroup"), onchange: (e) => ctl.setPick(item.id, "group", e.target.value) },
-      h("option", { value: "" }, groups.length ? t("choose") : t("noGroups")),
-      groups.map((g) => h("option", { value: g, selected: item.picks.group === g }, g)));
-    const noteSel = h("select", { "aria-label": t("pickNote"), onchange: (e) => ctl.setPick(item.id, "note", e.target.value) },
-      h("option", { value: "" }, t("choose")),
-      ctl.noteList.map((n) => h("option", { value: n.id, selected: item.picks.note === n.id }, n.group ? t("noteIn", { title: n.title, group: n.group }) : n.title)));
+    // The one dropdown: the group of a new note. "" is no group; "new:<g>" creates the group the hint named.
+    const want = m.groupDefault.create ? `new:${m.groupDefault.group}` : m.groupDefault.group;
+    const groupSel = h("select", { "aria-label": t("pickGroup") },
+      h("option", { value: "" }, t("noGroupOption")),
+      groups.map((g) => h("option", { value: g, selected: want === g }, g)),
+      m.createGroup && !groups.includes(m.createGroup.group) ? h("option", { value: `new:${m.createGroup.group}`, selected: want === `new:${m.createGroup.group}` }, t("createGroup", { group: m.createGroup.group })) : null);
     const confirm = h("div", { class: "small reason" });
-    function sync() {
-      const o = item.options.find((x) => x.key === sel.value);
-      groupSel.hidden = o?.type !== "newIn";
-      noteSel.hidden = o?.type !== "pickNote";
-      confirm.textContent = o?.type === "createGroup" ? t("createGroupConfirm", { group: o.group }) : "";
-    }
+    const sync = () => { confirm.textContent = groupSel.value.startsWith("new:") ? t("createGroupConfirm", { group: groupSel.value.slice(4) }) : ""; };
+    groupSel.addEventListener("change", sync);
     sync();
-    const go = h("button", { class: "btn primary", type: "button", onclick: () => ctl.choose(item.id, sel.value) },
-      item.options.find((o) => o.key === item.selected)?.type === "discard" ? t("discard") : t("place"));
-    sel.addEventListener("change", () => { go.textContent = sel.value === "discard" ? t("discard") : t("place"); });
-    return [
+    const newBtn = h("button", { class: cls("new"), type: "button", onclick: () => {
+      const v = groupSel.value;
+      if (v.startsWith("new:")) ctl.placeNew(item.id, v.slice(4), { create: true }); else ctl.placeNew(item.id, v);
+    } }, t("newNoteBtn"));
+    const rows = [
       r.action === "ask" ? h("div", { class: "reason" }, t("reason" + reason.replace(/-/g, ""))) : null,
-      h("div", { class: "row" }, sel, groupSel, noteSel),
+      m.hasNew ? h("div", { class: "row" }, newBtn, groupSel) : null,
       confirm,
-      h("div", { class: "row" }, go),
     ];
+    if (m.candidates.length) {
+      rows.push(h("div", { class: "row" }, m.candidates.map((o) => {
+        const title = noteTitle(o.note);
+        return h("button", { class: cls(`append:${o.note}`), type: "button", title, onclick: () => ctl.placeAppend(item.id, o.note) }, t("addTo", { title: trunc(title) }));
+      })));
+    } else if (m.searchable) {
+      if (searching.has(item.id)) rows.push(searchBox(item));
+      else rows.push(h("div", { class: "row" }, h("button", { class: cls("search"), type: "button", onclick: () => { searching.set(item.id, ""); render(); } }, t("addToNote"))));
+    }
+    rows.push(h("div", { class: "row" }, h("button", { class: "btn danger" + (m.primary === "discard" ? " primary" : ""), type: "button", onclick: () => ctl.discard(item.id) }, t("discard"))));
+    return rows;
+  }
+
+  /** Plain note search: a text field and a list of buttons, no dropdown. Esc or Cancel closes it. */
+  function searchBox(item) {
+    const list = h("div", { class: "results" });
+    const fill = () => {
+      const found = searchNotes(ctl.noteList, searching.get(item.id));
+      list.replaceChildren(...(found.length ? found.map((n) => h("button", { class: "btn", type: "button", title: n.title, onclick: () => ctl.placeAppend(item.id, n.id) }, n.group ? t("noteIn", { title: trunc(n.title), group: n.group }) : trunc(n.title))) : [h("div", { class: "small" }, t("noMatch"))]));
+    };
+    const close = () => { searching.delete(item.id); render(); };
+    const input = h("input", { type: "text", "aria-label": t("searchNotes"), placeholder: t("searchNotes"), value: searching.get(item.id) ?? "",
+      oninput: (e) => { searching.set(item.id, e.target.value); fill(); },
+      onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } } });
+    fill();
+    setTimeout(() => input.focus?.(), 0);
+    return h("div", { class: "search" }, h("div", { class: "row" }, input, h("button", { class: "btn", type: "button", onclick: close }, t("cancel"))), list);
   }
 
   const openSettings = () => client.call("settings.open", {}).catch(() => {});

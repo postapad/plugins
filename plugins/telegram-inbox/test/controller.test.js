@@ -183,6 +183,35 @@ describe("fetch and place", () => {
     expect(host.createdIn[0]).toMatchObject({ group: "home" });
   });
 
+  it("places from the entry buttons: new note in a chosen group, add to a note, or create the hinted group", async () => {
+    const answers = [true];
+    const { host, ctl, inbox } = await setup({ groupDialog: () => answers.shift() });
+    await pair(ctl, inbox);
+    const a = await inbox.enqueue("one", { kind: "plain", body: "one" });
+    const b = await inbox.enqueue("two", { kind: "plain", body: "two" });
+    const c = await inbox.enqueue("x", { kind: "new", group: "travel", title: "Trip", body: "x" });
+    await ctl.refresh();
+    await ctl.placeAppend(a, SHOP);
+    expect(host.appended).toEqual([{ noteId: SHOP, text: "one" }]);
+    await ctl.placeNew(b, "");
+    expect(host.createdIn[0]).toMatchObject({ group: null });
+    expect(host.groupsCreated).toEqual([]);
+    await ctl.placeNew(c, "travel", { create: true });
+    expect(host.groupsCreated).toEqual(["travel"]);
+    expect(inbox.acks.map((x) => x.id)).toEqual([a, b, c]);
+  });
+
+  it("refuses to add to a note that is gone and keeps the message", async () => {
+    const { host, ctl, inbox } = await setup();
+    await pair(ctl, inbox);
+    const a = await inbox.enqueue("one", { kind: "plain", body: "one" });
+    await ctl.refresh();
+    await ctl.placeAppend(a, "01KD00000000000000000000ZZ");
+    expect(ctl.items[0].error).toBe("invalid");
+    expect(host.appended).toEqual([]);
+    expect(inbox.has(a)).toBe(true);
+  });
+
   it("does not auto-place when the setting is off", async () => {
     const { host, ctl, inbox } = await setup();
     await pair(ctl, inbox);

@@ -26,6 +26,8 @@ button { cursor: pointer; }
 .card .text.full { max-height: none; }
 .card .reason { font-size: 12px; }
 .card .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card .search input[type=text] { flex: 1 1 10em; min-height: 34px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-control, #8886); background: var(--surface, transparent); }
+.card .results { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; align-items: flex-start; }
 .card select { min-height: 34px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-control, #8886); background: var(--surface, transparent); max-width: 100%; flex: 1 1 14em; }
 .card .error { color: var(--danger-text, #b91c1c); font-size: 12px; }
 .settings { padding: 12px; overflow: auto; flex: 1; }

@@ -594,31 +594,53 @@ export class Controller {
     await this.ackMany([{ item, outcome: "placed", note }]);
   }
 
-  /** The user's choice for one message: an option key from item.options, plus item.picks for "pick" options. */
-  choose(id, optionKey) {
+  /** Runs one user decision on one message: marks it manual, clears its error, and shows a failure on the card. */
+  decide(id, act) {
     return this.enqueue(async () => {
       const item = this.items.find((i) => i.id === id);
       if (!item) return;
       item.manual = true;
       item.error = null;
-      try {
-        const o = item.options.find((x) => x.key === optionKey);
-        if (!o) throw new Error("invalid");
-        if (o.type === "discard") { await this.finish(item, "discarded"); }
-        else if (o.type === "append") await this.commit(item, { type: "append", note: o.note });
-        else if (o.type === "pickNote") {
-          if (!item.picks.note) throw new Error("pick-note");
-          await this.commit(item, { type: "append", note: item.picks.note });
-        } else if (o.type === "newIn") {
-          if (item.picks.group === undefined || item.picks.group === "") throw new Error("pick-group");
-          await this.commit(item, { type: "new", group: item.picks.group, title: o.title });
-        } else if (o.type === "createGroup") await this.commit(item, { type: "new", group: o.group, title: o.title, createGroup: true });
-        else await this.commit(item, { type: "new", group: o.group ?? null, title: o.title });
-      } catch (err) {
+      try { await act(item); } catch (err) {
         item.error = codeOf(err);
         if (err instanceof ApiError && err.status === 401) this.fail(err);
       }
       this.emit();
+    });
+  }
+
+  /** The user's choice for one message: an option key from item.options, plus item.picks for "pick" options. */
+  choose(id, optionKey) {
+    return this.decide(id, async (item) => {
+      const o = item.options.find((x) => x.key === optionKey);
+      if (!o) throw new Error("invalid");
+      if (o.type === "discard") { await this.finish(item, "discarded"); }
+      else if (o.type === "append") await this.commit(item, { type: "append", note: o.note });
+      else if (o.type === "pickNote") {
+        if (!item.picks.note) throw new Error("pick-note");
+        await this.commit(item, { type: "append", note: item.picks.note });
+      } else if (o.type === "newIn") {
+        if (item.picks.group === undefined || item.picks.group === "") throw new Error("pick-group");
+        await this.commit(item, { type: "new", group: item.picks.group, title: o.title });
+      } else if (o.type === "createGroup") await this.commit(item, { type: "new", group: o.group, title: o.title, createGroup: true });
+      else await this.commit(item, { type: "new", group: o.group ?? null, title: o.title });
+    });
+  }
+
+  /** "New note" button: a new note in `group` ("" or null for none). `create` makes the group first (the app asks to confirm). */
+  placeNew(id, group, { create = false } = {}) {
+    return this.decide(id, async (item) => {
+      const title = item.options.find((o) => o.title !== undefined)?.title ?? null;
+      const g = group === "" || group === undefined ? null : group;
+      await this.commit(item, { type: "new", group: g, title, ...(create && g ? { createGroup: true } : {}) });
+    });
+  }
+
+  /** "Add to note" button: append to a note that is not archived. */
+  placeAppend(id, noteId) {
+    return this.decide(id, async (item) => {
+      if (!this.notes.some((n) => n.id === noteId && !n.archived)) throw new Error("invalid");
+      await this.commit(item, { type: "append", note: noteId });
     });
   }
 
