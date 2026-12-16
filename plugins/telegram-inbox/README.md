@@ -25,8 +25,9 @@ Both modes use the same commands (`/add`, `/new`, replies to the bot) and the sa
 - **Place**: a message whose target matches exactly one note, or a `/new` for a known group, is placed automatically (setting). Everything else waits in the Inbox view: new note (no group or a chosen group), add to a note, discard. The hint is preselected; ambiguous targets list their candidates; a new group is made only when you choose "Create group" and confirm the app's dialog.
 - **Crash safety**: every note write carries a key (`inbox:<message id>`; in Direct mode `inbox:tg:<bot>:<chat>:<message>`), so a crash before the offset or ack never places a message twice. In Direct mode the Telegram offset moves forward only after the note or waiting entry is written.
 - **Replies**: in Direct mode the bot answers in the sender's language (Korean or the app language) with the same short texts as a bot host.
+- **Processed history**: messages you placed or discarded stay below the waiting ones, marked "Processed" (or "Discarded"), with sender, times and where they went; the note title opens the note. Delete one entry or "Clear processed" (asks first). History is kept in its own storage keys and deleting it never touches notes or the record that stops a replayed message from being placed again. It keeps the newest 100 entries (at most about 40 KiB) and says so in the section; messages handled before this version have none.
 - Message text is shown as plain text only.
-- The Inbox view has a top-bar button (API 1.2). When nothing is set up yet it offers a button that opens the plugin settings.
+- The Inbox view has a refresh button at the top right (fetches now, in both modes) and a top-bar button (API 1.2). When nothing is set up yet it offers a button that opens the plugin settings.
 
 ## Layout
 

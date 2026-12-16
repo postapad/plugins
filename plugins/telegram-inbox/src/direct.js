@@ -382,9 +382,13 @@ export class DirectController extends Controller {
 
   /** "Fetch now": reads the waiting messages from disk, and asks Telegram once without waiting (unless a poll is on the way). */
   async refresh() {
-    try { await this.enqueue(() => this.syncItems({ notes: true })); } catch { /* shown by the next poll */ }
-    await this.loadPlacements().catch(() => {});
-    if (!this.polling) await this.pollOnce({ timeout: 0 });
+    this.fetching = true;
+    this.emit();
+    try {
+      try { await this.enqueue(() => this.syncItems({ notes: true })); } catch { /* shown by the next poll */ }
+      await this.loadPlacements().catch(() => {});
+      if (!this.polling) await this.pollOnce({ timeout: 0 });
+    } finally { this.fetching = false; }
     this.emit();
   }
 
@@ -505,6 +509,7 @@ export class DirectController extends Controller {
       try {
         note = await this.writeRetry(item, r.action === "append" ? { type: "append", note: r.note } : { type: "new", group: r.group, title: r.title });
         await this.recordPlacement(id, note);
+        await this.recordHistory(item, r.action === "append" ? { type: "append", note: r.note } : { type: "new", group: r.group, title: r.title }, note);
         await this.removeWaiting(id);
       } catch (err) {
         // Only a refusal of the note write sends the message to the waiting list; any other failure stops here, so the offset stays.
@@ -588,12 +593,14 @@ export class DirectController extends Controller {
   async commit(item, w) {
     const note = await this.writeRetry(item, w);
     await this.recordPlacement(item.id, note);
+    await this.recordHistory(item, w, note);
     await this.setReplyNote(item.id, note);
     await this.removeWaiting(item.id);
   }
 
   async finish(item, outcome, note) {
     await this.recordPlacement(item.id, note ?? null);
+    await this.recordHistory(item, null, null);
     await this.removeWaiting(item.id);
   }
 

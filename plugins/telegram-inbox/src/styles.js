@@ -41,6 +41,19 @@ button { cursor: pointer; }
 .state .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .state .small { font-size: 12px; color: var(--text-muted, #666); margin-top: 6px; }
 .settings .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.icon { min-width: 32px; padding: 3px 6px; display: inline-flex; align-items: center; justify-content: center; }
+.btn.icon.spin svg { animation: tg-spin 1s linear infinite; }
+@keyframes tg-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn.icon.spin svg { animation: none; } }
+.history { border-top: 1px solid var(--border, #8884); padding: 8px 10px; max-height: 50%; overflow: auto; display: grid; gap: 8px; align-content: start; }
+.history .head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.history .head .title { font-weight: 600; }
+.history .spacer { flex: 1; }
+.history .note { font-size: 12px; color: var(--text-muted, #666); }
+.card.done { opacity: .75; background: transparent; }
+.card.done .tag { font-size: 12px; font-weight: 600; color: var(--text-muted, #666); }
+.card.done .text { max-height: 6em; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent, #2563eb); text-decoration: underline; text-align: left; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;

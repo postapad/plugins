@@ -1,7 +1,7 @@
 // Plugin UI strings, English and Korean. Anything else falls back to English.
 
 const EN = {
-  inbox: "Inbox", settings: "Settings", fetchNow: "Fetch now", fetching: "Fetching…", lastFetch: "Last fetch {time}",
+  inbox: "Inbox", settings: "Settings", refresh: "Refresh", fetching: "Fetching…", lastFetch: "Last fetch {time}",
   never: "not yet", empty: "Nothing waiting in your inbox.", notPaired: "Not connected yet. Open the settings to connect.",
   revoked: "This device was removed at the host. Unpair, then pair again.",
   received: "Received {time}", unreadable: "This message could not be opened ({code}).",
@@ -61,9 +61,15 @@ const EN = {
   switchAsk: "{n} messages are waiting on your bot host. They stay there until you switch back.", switchAnyway: "Switch to Direct", keepHost: "Keep bot host",
   openSettings: "Open settings", notSetUp: "The Inbox is not set up yet. Choose how to connect in the plugin settings.",
   stateLastFetch: "Last fetch {time}",
+  historyTitle: "Processed ({n})", historyKeeps: "Keeps the last {n} entries; older ones are removed.",
+  historyHide: "Hide", historyShow: "Show", processed: "Processed", histDiscarded: "Discarded",
+  histAddedTo: "Added to {title}", histNewNote: "New note {title}", histNewNoteIn: "New note {title} in {group}", histNewNoteGroup: "New note in {group}",
+  untitled: "Untitled", histFrom: "From {name}", histHandled: "Handled {time}",
+  deleteEntry: "Delete", clearProcessed: "Clear processed",
+  clearConfirm: "Delete all {n} processed entries? Your notes are not changed.",
 };
 const KO = {
-  inbox: "받은 편지함", settings: "설정", fetchNow: "지금 가져오기", fetching: "가져오는 중…", lastFetch: "마지막 확인 {time}",
+  inbox: "받은 편지함", settings: "설정", refresh: "새로 고침", fetching: "가져오는 중…", lastFetch: "마지막 확인 {time}",
   never: "아직 없음", empty: "받은 편지함이 비어 있습니다.", notPaired: "아직 연결되지 않았습니다. 설정을 열어 연결하세요.",
   revoked: "이 기기는 호스트에서 삭제되었습니다. 연결을 해제한 뒤 다시 연결하세요.",
   received: "받은 시각 {time}", unreadable: "이 메시지를 열 수 없습니다 ({code}).",
@@ -123,6 +129,12 @@ const KO = {
   switchAsk: "봇 호스트에 메시지 {n}개가 기다리고 있습니다. 다시 전환할 때까지 그곳에 남습니다.", switchAnyway: "직접 연결로 전환", keepHost: "봇 호스트 유지",
   openSettings: "설정 열기", notSetUp: "받은 편지함이 아직 설정되지 않았습니다. 플러그인 설정에서 연결 방식을 고르세요.",
   stateLastFetch: "마지막 확인 {time}",
+  historyTitle: "처리됨 ({n})", historyKeeps: "최근 {n}개만 보관하며, 더 오래된 것은 지워집니다.",
+  historyHide: "숨기기", historyShow: "보기", processed: "처리됨", histDiscarded: "버림",
+  histAddedTo: "{title}에 추가됨", histNewNote: "새 노트 {title}", histNewNoteIn: "{group} 그룹에 새 노트 {title}", histNewNoteGroup: "{group} 그룹에 새 노트",
+  untitled: "제목 없음", histFrom: "보낸 사람 {name}", histHandled: "처리한 시각 {time}",
+  deleteEntry: "삭제", clearProcessed: "처리됨 모두 지우기",
+  clearConfirm: "처리됨 {n}개를 모두 지울까요? 노트는 바뀌지 않습니다.",
 };
 
 export function makeT(locale) {

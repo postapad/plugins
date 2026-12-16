@@ -1,7 +1,8 @@
 // The Inbox view (the settings page is settings.js). DOM built with createElement and textContent only: message text is
 // never parsed as HTML.
 
-import { forwardable, h } from "./dom.js";
+import { forwardable, h, icon } from "./dom.js";
+import { HISTORY_MAX } from "./controller.js";
 import { errorText } from "./i18n.js";
 
 export { h };
@@ -14,6 +15,8 @@ export function mount(session, { t, client, locale }) {
   const body = h("div", { class: "app" });
   document.body.replaceChildren(body);
   let dirty = false;
+  let historyOpen = true;
+  let confirmingClear = false;
   const expanded = new Set();
   const fmt = (iso) => {
     const d = new Date(iso);
@@ -60,6 +63,51 @@ export function mount(session, { t, client, locale }) {
     }
     if (item.error) parts.push(h("div", { class: "error", role: "alert" }, errorText(t, item.error)));
     return h("div", { class: "card" }, parts);
+  }
+
+  function outcomeEl(x) {
+    if (x.kind === "discarded") return h("span", { class: "tag" }, t("histDiscarded"));
+    const live = x.note ? ctl.notes.find((n) => n.id === x.note) : null;
+    const title = (live?.title ?? x.title) || t("untitled");
+    const label = x.kind === "append" ? t("histAddedTo", { title })
+      : x.group ? (x.title ? t("histNewNoteIn", { title, group: x.group }) : t("histNewNoteGroup", { group: x.group }))
+        : t("histNewNote", { title });
+    // The note's title opens it in the app; the note may be gone, then the host does nothing.
+    return x.note
+      ? h("button", { class: "linkbtn", type: "button", onclick: () => ctl.openNote(x.note) }, label)
+      : h("span", {}, label);
+  }
+
+  function doneCard(x) {
+    const text = x.text.length >= 200 ? x.text + "…" : x.text;
+    return h("div", { class: "card done" },
+      h("div", { class: "meta" }, [x.from ? t("histFrom", { name: x.from }) : null, t("received", { time: fmt(x.received) }), t("histHandled", { time: fmt(new Date(x.at).toISOString()) })].filter(Boolean).join(" · ")),
+      h("div", { class: "text" }, text),
+      h("div", { class: "row" },
+        h("span", { class: "tag" }, t("processed")), outcomeEl(x),
+        h("button", { class: "btn", type: "button", onclick: () => ctl.deleteHistory(x.id) }, t("deleteEntry"))));
+  }
+
+  function historySection() {
+    const list = ctl.processed;
+    if (!list.length) return null;
+    const head = h("div", { class: "head" },
+      h("span", { class: "title" }, t("historyTitle", { n: list.length })),
+      h("span", { class: "spacer" }),
+      h("button", { class: "btn", type: "button", "aria-expanded": historyOpen ? "true" : "false", onclick: () => { historyOpen = !historyOpen; render(); } }, historyOpen ? t("historyHide") : t("historyShow")));
+    const parts = [head];
+    if (historyOpen) {
+      parts.push(h("div", { class: "note" }, t("historyKeeps", { n: HISTORY_MAX })));
+      if (confirmingClear) {
+        parts.push(h("div", { class: "row", role: "alertdialog" }, h("span", {}, t("clearConfirm", { n: list.length })),
+          h("button", { class: "btn danger", type: "button", onclick: () => { confirmingClear = false; ctl.clearHistory(); } }, t("deleteEntry")),
+          h("button", { class: "btn", type: "button", onclick: () => { confirmingClear = false; render(); } }, t("cancel"))));
+      } else {
+        parts.push(h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: () => { confirmingClear = true; render(); } }, t("clearProcessed"))));
+      }
+      parts.push(...list.map(doneCard));
+    }
+    return h("div", { class: "history" }, parts);
   }
 
   function choices(item) {
@@ -136,8 +184,11 @@ export function mount(session, { t, client, locale }) {
     const bar = h("div", { class: "bar" },
       h("strong", {}, t("inbox")),
       h("span", { class: "spacer" }),
-      ctl.paired ? h("button", { class: "btn", type: "button", disabled: ctl.fetching, onclick: () => ctl.refresh() }, t("fetchNow")) : null);
-    body.replaceChildren(bar, ...inboxPane());
+      h("button", {
+        class: "btn icon" + (ctl.fetching ? " spin" : ""), type: "button", title: t("refresh"), "aria-label": t("refresh"),
+        "aria-busy": ctl.fetching ? "true" : "false", disabled: ctl.fetching || !ctl.paired, onclick: () => ctl.refresh(),
+      }, icon(["M21 12a9 9 0 1 1-2.64-6.36", "M21 3v6h-6"])));
+    body.replaceChildren(...[bar, ...inboxPane(), historySection()].filter(Boolean));
   }
 
   const onChange = () => {

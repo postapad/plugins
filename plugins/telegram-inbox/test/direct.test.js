@@ -633,3 +633,42 @@ describe("update cases (direct-updates.json)", () => {
     });
   }
 });
+
+describe("history of processed messages (direct mode)", () => {
+  it("records auto-placed, placed-later and discarded messages and survives deleting an entry without a replay", async () => {
+    const { ctl, tg, host } = await linked();
+    const a = tg.add({ text: "/add Shopping\nmilk" });
+    const b = tg.add({ text: "junk" });
+    await ctl.pollOnce();
+    const idA = `tg:42:7:${a.message.message_id}`;
+    const idB = `tg:42:7:${b.message.message_id}`;
+    await ctl.discard(idB);
+    const data = host.deviceData();
+    expect(data[`history.${idA}`]).toMatchObject({ kind: "append", note: SHOP, from: "Ada" });
+    expect(data[`history.${idB}`]).toMatchObject({ kind: "discarded", note: null });
+    await ctl.deleteHistory(idA);
+    await ctl.deleteHistory(idB);
+    expect(ctl.history).toEqual([]);
+    // Telegram sends both again: nothing is placed, nothing waits, no history comes back.
+    tg.updates.push(a, b);
+    await ctl.pollOnce();
+    expect(host.appended).toHaveLength(1);
+    expect(ctl.items).toEqual([]);
+    expect(ctl.history).toEqual([]);
+  });
+
+  it("keeps only the newest entries when over the cap, and a refresh sets fetching", async () => {
+    const { ctl, tg, host } = await linked();
+    const { HISTORY_MAX } = await import("../src/controller.js");
+    for (let i = 0; i < HISTORY_MAX + 3; i++) { tg.add({ text: `x${i}` }); }
+    await ctl.pollOnce();
+    for (const it of [...ctl.items]) await ctl.discard(it.id);
+    expect(ctl.history.length).toBeLessThanOrEqual(HISTORY_MAX);
+    expect(Object.keys(host.deviceData()).filter((k) => k.startsWith("history.")).length).toBe(ctl.history.length);
+    const seen = [];
+    ctl.onChange(() => seen.push(ctl.fetching));
+    await ctl.refresh();
+    expect(seen[0]).toBe(true);
+    expect(ctl.fetching).toBe(false);
+  });
+});

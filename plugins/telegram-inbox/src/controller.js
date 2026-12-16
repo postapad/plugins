@@ -10,6 +10,10 @@ export const DEFAULT_INTERVAL_MIN = 5;
 const PLACED = "placed.";
 const PLACEMENTS_MAX = 500;
 const PLACEMENTS_DAYS = 30;
+const HISTORY = "history.";
+export const HISTORY_MAX = 100;       // entries kept, newest first
+export const HISTORY_BYTES = 40960;   // and at most this much storage (the device store holds 256 KiB in all)
+const HISTORY_TEXT = 200;             // characters of the message kept
 const POLL_MS = 2000;
 const BACKOFF_BASE_MS = 30000;
 const ACK_TRIES = 4;
@@ -19,6 +23,7 @@ const DEFAULT_PREFS = { mode: null, origin: "", deviceName: "", autoPlace: true,
 
 const codeOf = (err) => (err && (err.code || err.message)) || "failed";
 const clip = (s, n) => [...String(s)].slice(0, n).join("");
+const sizeOf = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 export class Controller {
   /**
@@ -37,6 +42,7 @@ export class Controller {
     this.prefs = { ...DEFAULT_PREFS };
     this.account = null;
     this.placements = [];
+    this.history = [];
     this.items = [];
     this.notes = [];
     this.fetching = false;
@@ -361,6 +367,7 @@ export class Controller {
       try {
         const note = await this.writeRetry(item, w);
         await this.recordPlacement(item.id, note);
+        await this.recordHistory(item, w, note);
         acks.push({ item, outcome: "placed", note });
       } catch (err) {
         // A refused note write belongs to the message; anything else is a link problem for the whole fetch (backoff).
@@ -376,6 +383,7 @@ export class Controller {
   /** Claim (unless held) and ack an already written message. */
   async finish(item, outcome, note) {
     if (!(await this.claimMany([item])).length) return;
+    await this.recordHistory(item, null, null);
     await this.ackMany([{ item, outcome, note }]);
   }
 
@@ -484,7 +492,93 @@ export class Controller {
     const keep = next.filter((p) => p.at >= cutoff).slice(-PLACEMENTS_MAX);
     for (const p of next) if (!keep.includes(p)) await this.drop(PLACED + p.id);
     this.placements = keep;
+    await this.loadHistory();
   }
+
+  // -- history (processed messages) ---------------------------------------------------------------
+  // One key per entry ("history.<message id>"), apart from the placement records ("placed.<id>") that make a replay
+  // harmless: deleting history never touches those, so a deleted entry can never let a message be placed again.
+
+  get senderName() { return this.account?.telegram?.name || this.account?.name || ""; }
+
+  /** Keeps a record of a handled message. w: how it was placed ({type, note|group, title}), or null for a discard. Best effort. */
+  async recordHistory(item, w, note) {
+    try {
+      if (!item?.message || this.history.some((x) => x.id === item.id)) return;
+      const m = item.message;
+      const rec = { text: clip(m.text ?? "", HISTORY_TEXT).replace(/\0/g, ""), from: clip(this.senderName, 64), received: item.received ?? m.received ?? "", note: note ?? null, at: this.now() };
+      if (!w) rec.kind = "discarded";
+      else if (w.type === "append") { rec.kind = "append"; rec.title = clip(this.notes.find((n) => n.id === w.note)?.title ?? "", 200); }
+      else {
+        rec.kind = "new";
+        rec.title = clip(w.title || (bodyOf(m).split("\n").find((l) => l.trim()) ?? "").trim(), 80);
+        rec.group = w.group ?? null;
+      }
+      try { await this.save(HISTORY + item.id, rec); } catch (err) {
+        if (err.code !== "quota") throw err;
+        await this.pruneHistory(Math.max(0, this.history.length - 20));
+        await this.save(HISTORY + item.id, rec);
+      }
+      this.history = [...this.history, { id: item.id, ...rec }];
+      await this.pruneHistory();
+      this.emit();
+    } catch { /* history is a convenience: it never stops a message from being placed */ }
+  }
+
+  /** Deletes the oldest entries beyond the cap (or beyond `max` entries when given). */
+  async pruneHistory(max = HISTORY_MAX) {
+    const sorted = [...this.history].sort((a, b) => a.at - b.at);
+    let bytes = sorted.reduce((n, x) => n + sizeOf(x), 0);
+    while (sorted.length && (sorted.length > max || bytes > HISTORY_BYTES)) {
+      const old = sorted.shift();
+      bytes -= sizeOf(old);
+      await this.drop(HISTORY + old.id);
+      this.history = this.history.filter((x) => x.id !== old.id);
+    }
+  }
+
+  async loadHistory() {
+    try {
+      const { keys } = await this.client.call("storage.list", { prefix: HISTORY, scope: "device" });
+      const known = new Map(this.history.map((x) => [x.id, x]));
+      const next = [];
+      for (const key of keys) {
+        const id = key.slice(HISTORY.length);
+        let x = known.get(id);
+        if (!x) {
+          const rec = await this.load(key);
+          if (!rec || typeof rec !== "object") continue;
+          x = { id, ...rec, at: Number(rec.at) || 0 };
+        }
+        next.push(x);
+      }
+      this.history = next;
+      await this.pruneHistory();
+    } catch { /* keep what is in memory */ }
+  }
+
+  /** Processed entries, newest first. */
+  get processed() { return this.history.map((x, i) => [x, i]).sort((a, b) => b[0].at - a[0].at || b[1] - a[1]).map(([x]) => x); }
+
+  deleteHistory(id) {
+    return this.enqueue(async () => {
+      await this.drop(HISTORY + id);
+      this.history = this.history.filter((x) => x.id !== id);
+      this.emit();
+    });
+  }
+
+  clearHistory() {
+    return this.enqueue(async () => {
+      await this.loadHistory();
+      for (const x of this.history) await this.drop(HISTORY + x.id);
+      this.history = [];
+      this.emit();
+    });
+  }
+
+  /** Opens a note in the app (ui.openNote). */
+  openNote(id) { return this.client.call("ui.openNote", { id }).catch(() => {}); }
 
   /** claim -> write -> record -> ack. The key "inbox:<id>" makes a repeat after a crash write nothing. */
   async commit(item, w) {
@@ -496,6 +590,7 @@ export class Controller {
       throw err;
     }
     await this.recordPlacement(item.id, note);
+    await this.recordHistory(item, w, note);
     await this.ackMany([{ item, outcome: "placed", note }]);
   }
 

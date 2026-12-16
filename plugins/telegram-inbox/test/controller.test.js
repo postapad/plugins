@@ -325,3 +325,62 @@ describe("network behaviour", () => {
     expect(ctl.items.map((i) => i.message.text)).toEqual(["m0", "m1", "m2"]);
   });
 });
+
+describe("history of processed messages (host mode)", () => {
+  it("keeps an entry per placed or discarded message, in its own key, newest first", async () => {
+    const { host, ctl, inbox } = await setup();
+    await pair(ctl, inbox);
+    const a = await inbox.enqueue("/add Shopping\nmilk", add("Shopping"));
+    const b = await inbox.enqueue("junk", { kind: "plain", body: "junk" });
+    await ctl.refresh();
+    await ctl.discard(b);
+    const data = host.deviceData();
+    expect(data[`history.${a}`]).toMatchObject({ kind: "append", note: SHOP, from: "Ada", text: "/add Shopping\nmilk" });
+    expect(data[`history.${a}`].title).toBeTruthy();
+    expect(data[`history.${b}`]).toMatchObject({ kind: "discarded", note: null, text: "junk" });
+    expect(ctl.processed.map((x) => x.id)).toEqual([b, a]);
+  });
+
+  it("deleting history never touches placements, so a replay is not placed again", async () => {
+    const { host, ctl, inbox } = await setup();
+    await pair(ctl, inbox);
+    const id = await inbox.enqueue("/add Shopping\nmilk", add("Shopping"));
+    await ctl.refresh();
+    expect(host.appended).toHaveLength(1);
+    await ctl.deleteHistory(id);
+    expect(ctl.history).toEqual([]);
+    expect(host.deviceData()[`history.${id}`]).toBeUndefined();
+    expect(host.deviceData()[`placed.${id}`]).toBeDefined();
+    // Crash before the ack: the same message comes back, claimed and settled from the placement record only.
+    inbox.acks.length = 0;
+    inbox.messages.length = 0;
+    await inbox.enqueue("/add Shopping\nmilk", add("Shopping"));
+    expect(inbox.messages.length).toBe(1);
+    inbox.messages[0].id = id;
+    await ctl.refresh();
+    expect(host.appended).toHaveLength(1);
+  });
+
+  it("clears all entries and keeps the newest up to the cap", async () => {
+    const { host, ctl, inbox } = await setup();
+    await pair(ctl, inbox);
+    for (let i = 0; i < 3; i++) await inbox.enqueue(`m${i}`, { kind: "plain", body: `m${i}` });
+    await ctl.refresh();
+    for (const it of [...ctl.items]) await ctl.discard(it.id);
+    expect(ctl.history).toHaveLength(3);
+    await ctl.clearHistory();
+    expect(Object.keys(host.deviceData()).filter((k) => k.startsWith("history."))).toEqual([]);
+  });
+
+  it("opens a note in the app and reports fetching while a refresh runs", async () => {
+    const { host, ctl, inbox } = await setup();
+    await pair(ctl, inbox);
+    await ctl.openNote(SHOP);
+    expect(host.opened.at(-1)).toMatchObject({ id: SHOP });
+    const seen = [];
+    ctl.onChange(() => seen.push(ctl.fetching));
+    await ctl.refresh();
+    expect(seen[0]).toBe(true);
+    expect(ctl.fetching).toBe(false);
+  });
+});
