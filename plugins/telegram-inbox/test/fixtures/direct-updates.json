@@ -1,0 +1,233 @@
+{
+  "contract": "docs/INBOX.md section 17.9 (direct mode update cases, plugin only)",
+  "cases": [
+    {
+      "id": "stranger-dropped",
+      "state": {},
+      "updates": [
+        {
+          "text": "hello",
+          "from": "stranger"
+        }
+      ],
+      "expect": {
+        "replies": [],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "group-chat-dropped",
+      "state": {},
+      "updates": [
+        {
+          "text": "hello",
+          "chat": "group"
+        }
+      ],
+      "expect": {
+        "replies": [],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "edited-message-dropped",
+      "state": {},
+      "updates": [
+        {
+          "text": "edit",
+          "edited": true
+        }
+      ],
+      "expect": {
+        "replies": [],
+        "appended": [],
+        "waiting": [],
+        "confirmed": false
+      }
+    },
+    {
+      "id": "stranger-help-silent",
+      "state": {},
+      "updates": [
+        {
+          "text": "/help",
+          "from": "stranger"
+        }
+      ],
+      "expect": {
+        "replies": [],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "stranger-pair-refused",
+      "state": {},
+      "updates": [
+        {
+          "text": "/pair AAAA-AAAA",
+          "from": "stranger"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "This bot does not accept new users."
+        ],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "owner-add-placed",
+      "state": {},
+      "updates": [
+        {
+          "text": "/add Shopping\nmilk"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "Saved. It will go to:\n/add Shopping"
+        ],
+        "appended": [
+          "milk"
+        ],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "owner-plain-waits",
+      "state": {},
+      "updates": [
+        {
+          "text": "just a thought"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "Saved to your inbox."
+        ],
+        "appended": [],
+        "waiting": [
+          "just a thought"
+        ],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "auto-place-off-waits",
+      "state": {
+        "autoPlace": false
+      },
+      "updates": [
+        {
+          "text": "/add Shopping\nmilk"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "Saved. It will go to:\n/add Shopping"
+        ],
+        "appended": [],
+        "waiting": [
+          "/add Shopping\nmilk"
+        ],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "empty-command",
+      "state": {},
+      "updates": [
+        {
+          "text": "/add Shopping"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "Nothing to save. Write the text on the lines after the command."
+        ],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "photo-not-text",
+      "state": {},
+      "updates": [
+        {
+          "noText": true
+        }
+      ],
+      "expect": {
+        "replies": [
+          "Only text messages can be saved for now."
+        ],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "unpair-direct",
+      "state": {},
+      "updates": [
+        {
+          "text": "/unpair"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "This bot is linked to one Postapad app. Unlink it in the Telegram inbox settings there."
+        ],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "before-linking-dropped",
+      "state": {
+        "owner": false
+      },
+      "updates": [
+        {
+          "text": "early note"
+        }
+      ],
+      "expect": {
+        "replies": [],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    },
+    {
+      "id": "before-linking-help",
+      "state": {
+        "owner": false
+      },
+      "updates": [
+        {
+          "text": "/start"
+        }
+      ],
+      "expect": {
+        "replies": [
+          "Short usage: /add, /new, /pair, /unpair"
+        ],
+        "appended": [],
+        "waiting": [],
+        "confirmed": true
+      }
+    }
+  ]
+}

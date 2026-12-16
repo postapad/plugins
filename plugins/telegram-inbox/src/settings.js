@@ -175,7 +175,7 @@ export async function mountSettings({ client, t, locale, deviceName }) {
     const p = d.pairing;
     const left = p ? Math.ceil((p.expires - d.now()) / 60000) : 0;
     if (!p) return [h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => d.makeCode() }, t("linkAccount"))), h("div", { class: "small" }, t("pairBefore"))];
-    if (p.wrong >= 5 || left <= 0) {
+    if (left <= 0) {
       return [h("div", { class: "error", role: "alert" }, t("codeExpired")), h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => d.makeCode() }, t("newCode")))];
     }
     return [

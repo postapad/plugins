@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startFakePlugin } from "@postapad/plugin-api/testing";
 import { DirectController } from "../src/direct.js";
 import { makeT } from "../src/i18n.js";
@@ -38,7 +41,12 @@ class FakeTelegram {
         this.sent.push(params);
         return jsonRes(200, { ok: true, result: { message_id: 9000 + this.sent.length, text: params.text } });
       case "getUpdates": {
-        if (this.next.length) { const n = this.next.shift(); return typeof n === "function" ? (await n(), jsonRes(409, { ok: false, error_code: 409 })) : n; }
+        if (this.next.length) {
+          const n = this.next.shift();
+          if (typeof n !== "function") return n;
+          const early = await n(); // a hook may answer itself, or just run while Telegram "answers"
+          if (early) return early;
+        }
         if (this.webhook) return jsonRes(409, { ok: false, error_code: 409 });
         if (Number.isInteger(params.offset)) this.updates = this.updates.filter((u) => u.update_id >= params.offset);
         return jsonRes(200, { ok: true, result: this.updates.slice(0, params.limit ?? 100) });
@@ -138,15 +146,18 @@ describe("pairing and the owner", () => {
     expect(ctl.items).toEqual([]); // the message before linking is dropped
   });
 
-  it("counts wrong codes and voids the code after five", async () => {
+  it("counts wrong codes per Telegram user: five ignore that user, the code still works for others", async () => {
     const { ctl, tg } = await setup();
     await ctl.connect(TOKEN);
-    for (let i = 0; i < 5; i++) tg.add({ text: "/pair AAAA-AAAA" });
+    for (let i = 0; i < 6; i++) tg.add({ text: "/pair AAAA-AAAA", from: { id: 66, first_name: "Eve" } });
     await ctl.pollOnce();
     expect(tg.sent.map((s) => s.text.slice(0, 9))).toEqual(["That code", "That code", "That code", "That code", "Too many "]);
+    tg.add({ text: `/pair ${ctl.pairing.code}`, from: { id: 66, first_name: "Eve" } });
+    await ctl.pollOnce();
+    expect(ctl.owner).toBeNull(); // Eve is ignored until the code is renewed
     tg.add({ text: `/pair ${ctl.pairing.code}` });
     await ctl.pollOnce();
-    expect(ctl.owner).toBeNull();
+    expect(ctl.owner.userId).toBe(7);
   });
 
   it("does not accept an expired code", async () => {
@@ -274,15 +285,15 @@ describe("updates", () => {
 });
 
 describe("crash safety", () => {
-  for (const point of ["notes.append", "placements", "direct.offset"]) {
-    it(`loses nothing and duplicates nothing when the app stops before ${point}`, async () => {
+  for (const point of ["notes.append", "placed.", "direct.offset"]) {
+    it(`loses nothing and duplicates nothing when the app stops before ${point.replace(/\.$/, "")}`, async () => {
       const s = await linked();
       s.tg.add({ text: "/add Shopping\nmilk" });
       s.tg.add({ text: "second thought" });
       const real = s.client.call.bind(s.client);
       let armed = true;
       s.client.call = async (method, params) => {
-        const hit = armed && (point === "notes.append" ? method === "notes.append" : method === "storage.set" && params.key === point);
+        const hit = armed && (point === "notes.append" ? method === "notes.append" : method === "storage.set" && params.key.startsWith(point));
         if (hit) { armed = false; throw Object.assign(new Error("crash"), { code: "crash" }); }
         return real(method, params);
       };
@@ -352,7 +363,7 @@ describe("one reader per bot", () => {
     expect(await ctl.pollOnce()).toBe("ok");
     expect(await other.pollOnce()).toBe("idle");
     // Another frame takes over during the long poll: Telegram ends ours with 409, and it yields quietly.
-    tg.next.push(() => client.call("storage.set", { key: "direct.poller", value: { frame: "someone-else", at: Date.now() }, scope: "device" }));
+    tg.next.push(async () => { await client.call("storage.set", { key: "direct.poller", value: { frame: "someone-else", at: Date.now() }, scope: "device" }); return jsonRes(409, { ok: false, error_code: 409 }); });
     expect(await ctl.pollOnce()).toBe("idle");
     expect(ctl.state).toBe("linked");
     // A lease nobody renewed runs out.
@@ -469,4 +480,135 @@ describe("switching", () => {
     await host.start();
     expect(tg.calls).toEqual([]);
   });
+});
+
+describe("two frames of the app", () => {
+  /** A second frame on the same device storage and the same fake Telegram. */
+  async function frame(s, opts = {}) {
+    const f = new DirectController(s.client, { timers: false, sleep: async () => {}, locale: "en", ...opts });
+    await f.start();
+    return f;
+  }
+  const dropLease = (s) => s.client.call("storage.delete", { key: "direct.poller", scope: "device" });
+
+  it("keeps the owner's messages when a stale frame takes over the lease after another frame linked", async () => {
+    const s = await setup();
+    await s.ctl.connect(TOKEN);                 // the settings frame shows a code
+    const view = await frame(s);                // the Inbox view started before anyone linked
+    s.tg.add({ text: `/pair ${s.ctl.pairing.code}` });
+    expect(await view.pollOnce()).toBe("ok");   // the view holds the lease and links the owner
+    expect(view.owner).not.toBeNull();
+    expect(s.ctl.owner).toBeNull();             // the settings frame still holds the old picture
+    s.tg.add({ text: "a note for later" });
+    await view.dispose();                       // the view closes: its lease is released
+    s.ctl.pairOnly = false;                     // even a frame that is allowed to read must see the owner first
+    expect(await s.ctl.pollOnce()).toBe("ok");
+    expect(s.ctl.state).toBe("linked");
+    expect(s.ctl.items.map((i) => i.message.text)).toEqual(["a note for later"]);
+  });
+
+  it("does not read for a pairing-only frame once another frame linked, so nothing is confirmed and lost", async () => {
+    const s = await setup();
+    await s.ctl.connect(TOKEN);
+    s.ctl.pairOnly = true;
+    const view = await frame(s);
+    s.tg.add({ text: `/pair ${s.ctl.pairing.code}` });
+    await view.pollOnce();
+    s.tg.add({ text: "keep me" });
+    await view.dispose();
+    expect(await s.ctl.pollOnce()).toBe("idle");
+    const offsetBefore = s.host.deviceData()["direct.offset"];
+    expect(s.tg.updates.some((u) => u.message.text === "keep me")).toBe(true);
+    const next = await frame(s);
+    await next.pollOnce();
+    expect(next.items.map((i) => i.message.text)).toEqual(["keep me"]);
+    expect(s.host.deviceData()["direct.offset"]).toBeGreaterThan(offsetBefore);
+  });
+
+  it("does not overwrite a newer code or its tries when a stale frame handles a wrong /pair", async () => {
+    const s = await setup();
+    await s.ctl.connect(TOKEN);
+    const other = await frame(s);
+    await s.ctl.makeCode();
+    const fresh = s.ctl.pairing.code;
+    s.tg.add({ text: "/pair AAAA-AAAA" });
+    await other.pollOnce();
+    expect((await s.client.call("storage.get", { key: "direct.pairing", scope: "device" })).value.code).toBe(fresh);
+  });
+
+  it("stops processing, without moving the offset, when the token was removed while Telegram was answering", async () => {
+    const s = await linked();
+    s.tg.add({ text: "x" });
+    const other = await frame(s);
+    s.tg.next.push(() => other.removeToken());
+    await s.ctl.pollOnce();
+    expect(s.ctl.items).toEqual([]);
+    expect(s.host.deviceData()["direct.offset"]).toBeUndefined();
+    expect(s.tg.updates.some((u) => u.message.text === "x")).toBe(true);
+  });
+
+  it("keeps the placements of both frames when each discards a different message", async () => {
+    const s = await linked();
+    const a = s.tg.add({ text: "one" });
+    const b = s.tg.add({ text: "two" });
+    await s.ctl.pollOnce();
+    await dropLease(s);
+    const other = await frame(s);
+    const idA = `tg:42:7:${a.message.message_id}`;
+    const idB = `tg:42:7:${b.message.message_id}`;
+    await s.ctl.discard(idA);
+    await other.discard(idB);
+    const data = s.host.deviceData();
+    expect(data[`placed.${idA}`]).toBeDefined();
+    expect(data[`placed.${idB}`]).toBeDefined();
+    // Telegram sends both again (an older offset): neither comes back.
+    s.tg.updates.push(a, b);
+    s.tg.updates.sort((x, y) => x.update_id - y.update_id);
+    await s.client.call("storage.set", { key: "direct.offset", value: a.update_id, scope: "device" });
+    const third = await frame(s);
+    await third.pollOnce();
+    expect(third.items).toEqual([]);
+    expect(Object.keys(s.host.deviceData()).filter((k) => k.startsWith("direct.msg."))).toEqual([]);
+  });
+
+  it("moves an old single placements array to one key per record", async () => {
+    const id = "tg:42:7:600";
+    const s = await setup({ storage: { placements: [{ id, note: null, at: Date.now() }, { id: "01KE0000000000000000000009", note: SHOP, at: Date.now() }] } });
+    const data = s.host.deviceData();
+    expect(data.placements).toBeUndefined();
+    expect(data[`placed.${id}`]).toMatchObject({ note: null });
+    expect(data["placed.01KE0000000000000000000009"].note).toBe(SHOP);
+  });
+
+  it("deletes direct.poller with the token even when another frame holds it", async () => {
+    const s = await linked();
+    await s.client.call("storage.set", { key: "direct.poller", value: { frame: "other", at: Date.now() }, scope: "device" });
+    await s.ctl.removeToken();
+    expect(s.host.deviceData()["direct.poller"]).toBeUndefined();
+  });
+});
+
+describe("update cases (direct-updates.json)", () => {
+  const cases = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "direct-updates.json"), "utf8"));
+  const people = { owner: OWNER, stranger: { id: 8, first_name: "Eve", language_code: "en" } };
+  for (const c of cases.cases) {
+    it(c.id, async () => {
+      const s = c.state.owner === false ? await setup() : await linked();
+      if (c.state.owner === false) await s.ctl.connect(TOKEN);
+      if (c.state.autoPlace === false) await s.ctl.setPrefs({ autoPlace: false });
+      s.tg.calls.length = 0;
+      s.tg.sent.length = 0;
+      let last = 0;
+      for (const u of c.updates) {
+        const body = { text: u.text, from: people[u.from ?? "owner"], chat: { id: u.chat === "group" ? -5 : 7, type: u.chat ?? "private" } };
+        if (u.noText) delete body.text;
+        last = (u.edited ? s.tg.updates.push({ update_id: 700 + s.tg.n++, edited_message: { message_id: 1, ...body, date: 1 } }) && 0 : s.tg.add(body).update_id) || last;
+      }
+      await s.ctl.pollOnce();
+      expect(s.tg.sent.map((r) => r.text)).toEqual(c.expect.replies);
+      expect(s.host.appended.map((a) => a.text)).toEqual(c.expect.appended);
+      expect(s.ctl.items.map((i) => i.message.text)).toEqual(c.expect.waiting);
+      if (c.expect.confirmed) expect(s.host.deviceData()["direct.offset"]).toBe(last + 1);
+    });
+  }
 });

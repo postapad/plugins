@@ -103,7 +103,7 @@ describe("fetch and place", () => {
     expect(inbox.acks).toEqual([{ id, outcome: "placed", note: SHOP }]);
     expect(ctl.items).toEqual([]);
     expect(ctl.placements[0]).toMatchObject({ id, note: SHOP });
-    expect(host.deviceData().placements[0].id).toBe(id);
+    expect(host.deviceData()[`placed.${id}`].note).toBe(SHOP);
     expect(inbox.calls.filter((c) => c === "POST claim")).toHaveLength(1);
   });
 
@@ -242,7 +242,7 @@ describe("crash safety", () => {
     const id = await inbox.enqueue("x", add("Shopping"));
     inbox.failAck = 99;
     await ctl.refresh();
-    await client.call("storage.delete", { key: "placements", scope: "device" });
+    await client.call("storage.delete", { key: `placed.${id}`, scope: "device" });
     inbox.failAck = 0;
     const again = new Controller(client, { timers: false, sleep: async () => {} });
     await again.start();

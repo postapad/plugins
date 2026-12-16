@@ -7,6 +7,7 @@ import { bytesFromBase64, newKeyPair, openEnvelope } from "./envelope.js";
 import { bodyOf, knownGroups, optionsFor, resolveHint } from "./hints.js";
 
 export const DEFAULT_INTERVAL_MIN = 5;
+const PLACED = "placed.";
 const PLACEMENTS_MAX = 500;
 const PLACEMENTS_DAYS = 30;
 const POLL_MS = 2000;
@@ -78,8 +79,7 @@ export class Controller {
     this.prefs = { ...DEFAULT_PREFS, ...(prefs && typeof prefs === "object" ? prefs : {}) };
     this.account = (await this.load("account")) ?? null;
     try { this.userOrigin = (await this.client.call("net.userOrigin", { slot: SLOT })).origin; } catch { this.userOrigin = null; }
-    const placed = await this.load("placements");
-    this.placements = Array.isArray(placed) ? placed : [];
+    await this.loadPlacements();
     this.emit();
     if (this.paired) { if (!this.passive) await this.refresh(); }
     else if (this.pending) await this.resumePair();
@@ -195,9 +195,9 @@ export class Controller {
     this.account = null;
     this.items = [];
     this.opened.clear();
-    this.placements = [];
+    for (const p of this.placements) if (!p.id.startsWith("tg:")) await this.drop(PLACED + p.id);
+    this.placements = this.placements.filter((p) => p.id.startsWith("tg:"));
     await this.drop("account");
-    await this.drop("placements");
   }
 
   /** Removes this device at the host and its key here. `force` removes it here even when the host cannot be reached. */
@@ -450,9 +450,40 @@ export class Controller {
   }
 
   async recordPlacement(id, note) {
+    // One storage key per record, so two frames never overwrite each other's records.
+    const rec = { note, at: this.now() };
+    await this.save(PLACED + id, rec);
+    this.placements = [...this.placements.filter((p) => p.id !== id), { id, ...rec }];
+  }
+
+  /**
+   * Reads the placement records (one key each) into memory, from storage, so records of other frames count. An old
+   * single-array record is moved to keys once. Records older than 30 days and the oldest beyond 500 are deleted.
+   */
+  async loadPlacements() {
+    const old = await this.load("placements");
+    if (Array.isArray(old)) {
+      for (const p of old) if (p && typeof p.id === "string") await this.save(PLACED + p.id, { note: p.note ?? null, at: p.at ?? 0 });
+      await this.drop("placements");
+    }
+    const { keys } = await this.client.call("storage.list", { prefix: PLACED, scope: "device" });
+    const known = new Map(this.placements.map((p) => [p.id, p]));
+    const next = [];
+    for (const key of keys) {
+      const id = key.slice(PLACED.length);
+      let p = known.get(id);
+      if (!p) {
+        const rec = await this.load(key);
+        if (!rec || typeof rec !== "object") continue;
+        p = { id, note: rec.note ?? null, at: Number(rec.at) || 0 };
+      }
+      next.push(p);
+    }
     const cutoff = this.now() - PLACEMENTS_DAYS * 86400000;
-    this.placements = [...this.placements.filter((p) => p.id !== id && p.at >= cutoff), { id, note, at: this.now() }].slice(-PLACEMENTS_MAX);
-    await this.save("placements", this.placements);
+    next.sort((a, b) => a.at - b.at);
+    const keep = next.filter((p) => p.at >= cutoff).slice(-PLACEMENTS_MAX);
+    for (const p of next) if (!keep.includes(p)) await this.drop(PLACED + p.id);
+    this.placements = keep;
   }
 
   /** claim -> write -> record -> ack. The key "inbox:<id>" makes a repeat after a crash write nothing. */

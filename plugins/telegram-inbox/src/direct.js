@@ -93,17 +93,28 @@ export class DirectController extends Controller {
     this.wantLoop = loop;
     const prefs = await this.load("prefs");
     this.prefs = { ...this.prefs, ...(prefs && typeof prefs === "object" ? prefs : {}) };
-    const placed = await this.load("placements");
-    this.placements = Array.isArray(placed) ? placed : [];
-    this.token = (await this.load("direct.token")) ?? null;
+    await this.loadPlacements();
+    await this.reloadState();
+    await this.syncItems({ notes: true });
+    this.emit();
+    if (loop) this.run();
+  }
+
+  /**
+   * Reads what other frames may have changed (token, bot, owner, pairing, reply map, prefs, placements) from storage.
+   * Every decision about an update runs on this fresh state, so correctness does not depend on a timer or the lease.
+   */
+  async reloadState() {
+    const token = (await this.load("direct.token")) ?? null;
+    if (token !== this.token || (token && !this.tg)) this.tg = token ? makeTelegram(this.client, token) : null;
+    this.token = token;
     this.bot = (await this.load("direct.bot")) ?? null;
     this.owner = (await this.load("direct.owner")) ?? null;
     this.pairing = (await this.load("direct.pairing")) ?? null;
     this.replies = (await this.load("direct.replies")) ?? {};
-    this.tg = this.token ? makeTelegram(this.client, this.token) : null;
-    await this.syncItems({ notes: true });
-    this.emit();
-    if (loop) this.run();
+    const prefs = await this.load("prefs");
+    if (prefs && typeof prefs === "object") this.prefs = { ...this.prefs, ...prefs };
+    await this.loadPlacements();
   }
 
   dispose() {
@@ -190,7 +201,7 @@ export class DirectController extends Controller {
   }
 
   async newPairing() {
-    this.pairing = { code: newPairCode(), expires: this.now() + PAIR_MS, wrong: 0 };
+    this.pairing = { code: newPairCode(), expires: this.now() + PAIR_MS, wrong: {} };
     await this.save("direct.pairing", this.pairing);
   }
 
@@ -214,8 +225,8 @@ export class DirectController extends Controller {
   /** Deletes the token and what belongs to it. Waiting messages and maps stay (17.6). */
   removeToken() {
     return this.enqueue(async () => {
-      for (const k of ["direct.token", "direct.bot", "direct.owner", "direct.pairing", "direct.offset"]) await this.drop(k);
-      await this.releaseLease();
+      for (const k of ["direct.token", "direct.bot", "direct.owner", "direct.pairing", "direct.offset", "direct.poller"]) await this.drop(k);
+      this.holdsLease = false;
       this.token = this.bot = this.owner = this.pairing = this.tg = null;
       this.halt = null;
       this.offline = false;
@@ -275,7 +286,7 @@ export class DirectController extends Controller {
   get eligible() {
     if (!this.token || this.halt || this.full || this.disposed || this.suspended) return false;
     if (this.owner) return !this.pairOnly;
-    return Boolean(this.pairing) && this.pairing.wrong < MAX_WRONG && this.pairing.expires > this.now();
+    return Boolean(this.pairing) && this.pairing.expires > this.now();
   }
 
   /** The delay before the next try after failures: 1 s doubling to 5 min, plus or minus 20 % (17.1). */
@@ -289,7 +300,9 @@ export class DirectController extends Controller {
    * "halted" or "failed". `timeout` is the long-poll time in seconds.
    */
   async pollOnce({ timeout = 15 } = {}) {
-    if (this.polling || !this.eligible) return "idle";
+    if (this.polling || this.disposed) return "idle";
+    await this.enqueue(() => this.reloadState());
+    if (!this.eligible) return "idle";
     if (!(await this.acquireLease())) return "idle";
     this.polling = true;
     this.fetching = true;
@@ -307,7 +320,7 @@ export class DirectController extends Controller {
       this.offline = false;
       this.error = null;
       this.lastFetch = this.now();
-      if (Array.isArray(updates) && updates.length) await this.enqueue(() => this.processUpdates(updates));
+      if (Array.isArray(updates) && updates.length) await this.enqueue(() => this.processUpdates(updates, this.token));
       return "ok";
     } catch (err) {
       this.error = codeOf(err);
@@ -354,8 +367,7 @@ export class DirectController extends Controller {
   /** "Fetch now": reads the waiting messages from disk, and asks Telegram once without waiting (unless a poll is on the way). */
   async refresh() {
     try { await this.enqueue(() => this.syncItems({ notes: true })); } catch { /* shown by the next poll */ }
-    const placed = await this.load("placements").catch(() => null);
-    if (Array.isArray(placed)) this.placements = placed;
+    await this.loadPlacements().catch(() => {});
     if (!this.polling) await this.pollOnce({ timeout: 0 });
     this.emit();
   }
@@ -369,7 +381,10 @@ export class DirectController extends Controller {
 
   // -- processing updates (17.4) ----------------------------------------------------------------
 
-  async processUpdates(updates) {
+  async processUpdates(updates, tokenUsed = this.token) {
+    await this.reloadState();
+    // The token was removed or replaced while Telegram was answering: these updates belong to a bot we no longer serve.
+    if (!this.token || this.token !== tokenUsed) return;
     await this.syncItems();
     let last = null;
     for (const u of updates) {
@@ -422,8 +437,11 @@ export class DirectController extends Controller {
   }
 
   async handlePair(m, cmd) {
-    const p = this.pairing;
-    const live = p && p.wrong < MAX_WRONG && p.expires > this.now();
+    const p = this.pairing; // read from storage at the start of this batch
+    const uid = String(m.from.id);
+    const tries = Number(p?.wrong?.[uid]) || 0;
+    const live = p && p.expires > this.now();
+    if (live && tries >= MAX_WRONG) return; // this sender used up its tries for this code: ignored until the code is renewed
     if (live && cmd.code && cmd.code === p.code) {
       this.owner = {
         userId: m.from.id, chatId: m.chat.id,
@@ -436,16 +454,23 @@ export class DirectController extends Controller {
       await this.reply(m, "pair-ok", { vars: { device: this.prefs.deviceName || this.defaultName } });
       return;
     }
+    let key = "pair-bad-code";
     if (live) {
-      this.pairing = { ...p, wrong: p.wrong + 1 };
-      await this.save("direct.pairing", this.pairing);
+      // Count on the stored pairing, so a code another frame just made is never overwritten.
+      const cur = (await this.load("direct.pairing")) ?? p;
+      if (cur.code === p.code) {
+        const n = (Number(cur.wrong?.[uid]) || 0) + 1;
+        this.pairing = { ...cur, wrong: { ...(cur.wrong ?? {}), [uid]: n } };
+        await this.save("direct.pairing", this.pairing);
+        if (n >= MAX_WRONG) key = "pair-rate-limited";
+      }
     }
-    await this.reply(m, this.pairing && this.pairing.wrong >= MAX_WRONG ? "pair-rate-limited" : "pair-bad-code");
+    await this.reply(m, key);
   }
 
   async storeMessage(m, cmd, rt) {
     const id = `tg:${this.bot.id}:${m.chat.id}:${m.message_id}`;
-    if (this.placements.some((p) => p.id === id)) return; // placed or discarded before: a replay
+    if (await this.load(`placed.${id}`)) return; // placed or discarded before (any frame): a replay
     if (cmd.kind === "reply" && rt) {
       const rep = this.replies[rt.message_id];
       if (rep) cmd = { ...cmd, ref: { message: rep.message, note: rep.note ?? null } };
