@@ -151,7 +151,7 @@ describe("pairing and the owner", () => {
     await ctl.connect(TOKEN);
     for (let i = 0; i < 6; i++) tg.add({ text: "/pair AAAA-AAAA", from: { id: 66, first_name: "Eve" } });
     await ctl.pollOnce();
-    expect(tg.sent.map((s) => s.text.slice(0, 9))).toEqual(["That code", "That code", "That code", "That code", "Too many "]);
+    expect(tg.sent.map((s) => s.text.slice(0, 9))).toEqual(["That code", "That code", "That code", "That code", "Make a ne"]);
     tg.add({ text: `/pair ${ctl.pairing.code}`, from: { id: 66, first_name: "Eve" } });
     await ctl.pollOnce();
     expect(ctl.owner).toBeNull(); // Eve is ignored until the code is renewed
@@ -585,6 +585,27 @@ describe("two frames of the app", () => {
     await s.client.call("storage.set", { key: "direct.poller", value: { frame: "other", at: Date.now() }, scope: "device" });
     await s.ctl.removeToken();
     expect(s.host.deviceData()["direct.poller"]).toBeUndefined();
+  });
+});
+
+describe("storage errors in the loop", () => {
+  it("fails the poll without moving the offset, and the loop and Try again keep working", async () => {
+    const { ctl, tg, client, host } = await linked();
+    tg.add({ text: "keep" });
+    const real = client.call.bind(client);
+    let broken = 1;
+    client.call = async (m, p) => { if (broken > 0 && m === "storage.get") { broken -= 1; throw Object.assign(new Error("x"), { code: "unavailable" }); } return real(m, p); };
+    const before = host.deviceData()["direct.offset"];
+    expect(await ctl.pollOnce()).toBe("failed");
+    expect(host.deviceData()["direct.offset"]).toBe(before);
+    expect(ctl.running).toBe(false);
+    // run() survives an error and ends cleanly when stopped
+    broken = 1;
+    let rounds = 0;
+    ctl.sleep = async () => { rounds += 1; if (rounds >= 2) ctl.running = false; };
+    await ctl.run();
+    expect(ctl.running).toBe(false);
+    expect(ctl.items.map((i) => i.message.text)).toEqual(["keep"]);
   });
 });
 

@@ -299,11 +299,23 @@ export class DirectController extends Controller {
    * One getUpdates call and the processing of its answer. Returns "ok", "idle" (nothing to do or another frame reads),
    * "halted" or "failed". `timeout` is the long-poll time in seconds.
    */
-  async pollOnce({ timeout = 15 } = {}) {
+  async pollOnce(opts = {}) {
     if (this.polling || this.disposed) return "idle";
-    await this.enqueue(() => this.reloadState());
-    if (!this.eligible) return "idle";
-    if (!(await this.acquireLease())) return "idle";
+    try {
+      await this.enqueue(() => this.reloadState());
+      if (!this.eligible) return "idle";
+      if (!(await this.acquireLease())) return "idle";
+    } catch (err) {
+      // A storage error before the call: nothing was read from Telegram, so the offset is unchanged. Try again later.
+      this.error = codeOf(err);
+      this.failures += 1;
+      this.delay = this.backoffMs();
+      return "failed";
+    }
+    return this.pollLocked(opts);
+  }
+
+  async pollLocked({ timeout = 15 } = {}) {
     this.polling = true;
     this.fetching = true;
     this.emit();
@@ -355,13 +367,17 @@ export class DirectController extends Controller {
   async run() {
     if (this.running) return;
     this.running = true;
-    while (this.running && !this.disposed) {
-      const r = await this.pollOnce();
-      let wait = r === "ok" ? 500 : Math.max(this.delay, r === "idle" ? 5000 : 0);
-      if (r === "halted") wait = 5000;
-      await this.sleep(wait);
+    try {
+      while (this.running && !this.disposed) {
+        let r = "failed";
+        try { r = await this.pollOnce(); } catch (err) { this.error = codeOf(err); this.delay = this.backoffMs(); }
+        let wait = r === "ok" ? 500 : Math.max(this.delay, r === "idle" ? 5000 : 0);
+        if (r === "halted") wait = 5000;
+        await this.sleep(wait);
+      }
+    } finally {
+      this.running = false;
     }
-    this.running = false;
   }
 
   /** "Fetch now": reads the waiting messages from disk, and asks Telegram once without waiting (unless a poll is on the way). */
@@ -462,7 +478,7 @@ export class DirectController extends Controller {
         const n = (Number(cur.wrong?.[uid]) || 0) + 1;
         this.pairing = { ...cur, wrong: { ...(cur.wrong ?? {}), [uid]: n } };
         await this.save("direct.pairing", this.pairing);
-        if (n >= MAX_WRONG) key = "pair-rate-limited";
+        if (n >= MAX_WRONG) key = "pair-limit-direct";
       }
     }
     await this.reply(m, key);
