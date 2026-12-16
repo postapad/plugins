@@ -1,48 +1,18 @@
-// The Inbox view and the settings panel. DOM built with createElement and textContent only: message text is
+// The Inbox view (the settings page is settings.js). DOM built with createElement and textContent only: message text is
 // never parsed as HTML.
 
-import { DEFAULT_INTERVAL_MIN } from "./controller.js";
+import { forwardable, h } from "./dom.js";
 import { errorText } from "./i18n.js";
 
-export function h(tag, props, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props ?? {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else if (k === "value" || k === "checked" || k === "selected" || k === "disabled" || k === "hidden") el[k] = v;
-    else el.setAttribute(k, v === true ? "" : String(v));
-  }
-  for (const kid of kids.flat()) {
-    if (kid === null || kid === undefined || kid === false) continue;
-    el.append(typeof kid === "string" ? document.createTextNode(kid) : kid);
-  }
-  return el;
-}
+export { h };
 
 const PREVIEW = 400;
-const INTERVALS = [1, 5, 15, 60];
 
-/** Keydowns the view did not handle go to the host, as the plugin SDK rule says. */
-function forwardable(e) {
-  if (e.isComposing || e.keyCode === 229 || e.key === "Process" || e.key === "Dead") return null;
-  if (!e.key || e.key.length > 32 || (e.code ?? "").length > 32) return null;
-  if (["Control", "Alt", "AltGraph", "Meta", "Shift", "OS", "CapsLock", "Fn"].includes(e.key)) return null;
-  const shortcut = e.ctrlKey || e.altKey || e.metaKey || e.key === "Escape" || /^F([1-9]|1[0-2])$/.test(e.key);
-  if (!shortcut) return null;
-  return { key: e.key, code: e.code ?? "", ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey };
-}
-
-export function mount(ctl, { t, client, locale }) {
+/** session: { ctl, onSwap(fn) }. The controller is replaced when the user changes the mode or links an account in the settings. */
+export function mount(session, { t, client, locale }) {
+  let ctl = session.ctl;
   const body = h("div", { class: "app" });
   document.body.replaceChildren(body);
-  document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented) return;
-    const k = forwardable(e);
-    if (k) client.emit("keys.forward", k);
-  });
-
-  let showSettings = false;
   let dirty = false;
   const expanded = new Set();
   const fmt = (iso) => {
@@ -123,72 +93,60 @@ export function mount(ctl, { t, client, locale }) {
     ];
   }
 
+  const openSettings = () => client.call("settings.open", {}).catch(() => {});
+  const settingsButton = () => h("button", { class: "btn primary", type: "button", onclick: openSettings }, t("openSettings"));
+
+  /** The state banner of direct mode: what stops messages from arriving, and the one action for it. */
+  function directBanner() {
+    const s = ctl.state;
+    const retry = h("button", { class: "btn", type: "button", onclick: () => ctl.retry() }, t("tryAgain"));
+    if (ctl.full) return h("div", { class: "state", role: "status" }, t("full"));
+    switch (s) {
+      case "webhook": return h("div", { class: "state" }, h("div", {}, t("webhook")), h("div", { class: "row" }, retry, settingsButton()));
+      case "conflict": return h("div", { class: "state" }, h("div", {}, t("conflict")), h("div", { class: "row" }, retry));
+      case "revoked": return h("div", { class: "state" }, h("div", {}, t("revoked2")), h("div", { class: "row" }, settingsButton()));
+      case "net-off": return h("div", { class: "state" }, h("div", {}, t("netOff")), h("div", { class: "row" }, settingsButton()));
+      case "offline": return h("div", { class: "state", role: "status" }, h("div", {}, t("offline")), h("div", { class: "row" }, retry));
+      case "linked": return null;
+      default: return h("div", { class: "state" }, h("div", {}, t("notSetUp")), h("div", { class: "row" }, settingsButton()));
+    }
+  }
+
   function inboxPane() {
-    const status = ctl.error && !ctl.revoked
+    const status = ctl.error && !ctl.revoked && ctl.mode !== "direct"
       ? h("div", { class: "status err", role: "status" }, t("fetchFailed", { code: ctl.error }))
       : h("div", { class: "status", role: "status" },
         ctl.fetching ? t("fetching") : t("lastFetch", { time: ctl.lastFetch ? fmt(ctl.lastFetch) : t("never") }));
-    let list;
-    if (ctl.revoked) list = h("div", { class: "state" }, t("revoked"));
-    else if (!ctl.paired) list = h("div", { class: "state" }, t("notPaired"));
-    else if (!ctl.items.length) list = h("div", { class: "state" }, t("empty"));
-    else list = h("div", { class: "list" }, ctl.items.map(card));
-    return [status, list];
-  }
-
-  function settingsPane() {
-    const a = ctl.account;
-    const box = h("div", { class: "box" });
-    const origin = h("input", { type: "text", id: "host", value: ctl.userOrigin ?? ctl.prefs.origin, autocomplete: "off", spellcheck: "false", disabled: Boolean(a) });
-    const name = h("input", { type: "text", id: "dev", value: ctl.prefs.deviceName, autocomplete: "off", maxlength: "64", disabled: Boolean(a) });
-    if (!a) {
-      box.append(
-        h("label", { class: "field", for: "host" }, t("hostUrl"), origin, h("span", { class: "small" }, t("hostHint"))),
-        h("div", { class: "small" }, ctl.userOrigin ? t("currentHost", { origin: ctl.userOrigin }) : t("noHost")),
-        h("label", { class: "field", for: "dev" }, t("deviceName"), name),
-        h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => ctl.startPair(origin.value, name.value) }, t("pair"))));
-    } else if (ctl.pending) {
-      box.append(
-        h("div", {}, t("sendPair")),
-        h("div", { class: "code" }, a.code ? `/pair ${a.code}` : t("pairing")),
-        h("div", { class: "small", role: "status" }, t("waitingPair")),
-        h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => ctl.cancelPair() }, t("cancel"))));
-    } else {
-      box.append(
-        h("div", {}, t("pairedWith", { name: a.telegram?.username ? `${a.telegram.name} (@${a.telegram.username})` : a.telegram?.name ?? "Telegram" })),
-        h("div", { class: "small" }, t("pairedDevice", { device: a.deviceName ?? "" }) + " · " + a.origin),
-        h("label", { class: "field" }, h("span", {}, h("input", { type: "checkbox", checked: ctl.prefs.autoPlace, onchange: (e) => ctl.setPrefs({ autoPlace: e.target.checked }) }), " ", t("autoPlace"))),
-        h("label", { class: "field" }, t("interval"),
-          h("select", { onchange: (e) => ctl.setPrefs({ intervalMin: Number(e.target.value) }) },
-            INTERVALS.map((n) => h("option", { value: String(n), selected: n === (ctl.prefs.intervalMin || DEFAULT_INTERVAL_MIN) }, t("minutes", { n }))))),
-        h("div", { class: "actions" }, h("button", { class: "btn danger", type: "button", onclick: () => ctl.unpair() }, t("unpair"))));
+    const parts = [status];
+    if (ctl.mode === "direct") {
+      parts.push(directBanner());
+      if (ctl.items.length) parts.push(h("div", { class: "list" }, ctl.items.map(card)));
+      else if (ctl.state === "linked" && !ctl.full) parts.push(h("div", { class: "state" }, h("div", {}, t("empty")), h("div", { class: "small" }, t("directWhen"))));
+      return parts;
     }
-    if (ctl.pairError) {
-      box.append(h("div", { class: "error", role: "alert" }, errorText(t, ctl.pairError)));
-      if (ctl.pairError === "unpair-failed") {
-        box.append(h("div", { class: "actions" }, h("button", { class: "btn danger", type: "button", onclick: () => ctl.unpair({ force: true }) }, t("unpairHere"))));
-      }
-    }
-    return h("div", { class: "settings" }, box);
+    if (ctl.revoked) parts.push(h("div", { class: "state" }, t("revoked")));
+    else if (!ctl.paired) parts.push(h("div", { class: "state" }, h("div", {}, t("notPaired")), h("div", { class: "row" }, settingsButton())));
+    else if (!ctl.items.length) parts.push(h("div", { class: "state" }, t("empty")));
+    else parts.push(h("div", { class: "list" }, ctl.items.map(card)));
+    return parts;
   }
 
   function render() {
     dirty = false;
-    const settings = showSettings || (!ctl.account && !ctl.items.length);
     const bar = h("div", { class: "bar" },
-      h("strong", {}, settings ? t("settingsTitle") : t("inbox")),
+      h("strong", {}, t("inbox")),
       h("span", { class: "spacer" }),
-      ctl.paired && !settings ? h("button", { class: "btn", type: "button", disabled: ctl.fetching, onclick: () => ctl.refresh() }, t("fetchNow")) : null,
-      h("button", { class: "btn", type: "button", onclick: () => { showSettings = !settings; render(); } }, settings && ctl.account ? t("back") : t("settings")));
-    body.replaceChildren(bar, ...(settings ? [settingsPane()] : inboxPane()));
+      ctl.paired ? h("button", { class: "btn", type: "button", disabled: ctl.fetching, onclick: () => ctl.refresh() }, t("fetchNow")) : null);
+    body.replaceChildren(bar, ...inboxPane());
   }
 
-  ctl.onChange(() => {
+  const onChange = () => {
     // Do not rebuild under a select the user has open.
     if (document.activeElement && document.activeElement.tagName === "SELECT") { dirty = true; return; }
     render();
-  });
+  };
+  let off = ctl.onChange(onChange);
+  session.onSwap((next) => { off(); ctl = next; off = ctl.onChange(onChange); expanded.clear(); render(); });
   document.addEventListener("focusout", () => { if (dirty) setTimeout(() => { if (dirty) render(); }, 0); });
   render();
-  return { openSettings() { showSettings = true; render(); } };
 }

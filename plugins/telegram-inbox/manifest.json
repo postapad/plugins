@@ -1,20 +1,65 @@
 {
   "manifestVersion": 1,
   "id": "telegram-inbox",
-  "name": { "en": "Telegram inbox", "ko": "텔레그램 받은 편지함" },
+  "name": {
+    "en": "Telegram inbox",
+    "ko": "텔레그램 받은 편지함"
+  },
   "description": {
     "en": "Collect messages you send to your own Telegram bot and place them in notes",
     "ko": "내 텔레그램 봇에 보낸 메시지를 모아 노트에 넣습니다"
   },
-  "version": "0.2.0",
-  "api": "1.1",
+  "version": "0.3.0",
+  "api": "1.2",
   "publisher": "postapad",
   "license": "MIT",
   "main": "main.js",
-  "permissions": ["net", "notes.read", "notes.create", "notes.append", "storage"],
-  "netUser": [{ "id": "host", "label": "Inbox host" }],
+  "permissions": [
+    "net",
+    "notes.read",
+    "notes.create",
+    "notes.append",
+    "storage"
+  ],
+  "net": [
+    "https://api.telegram.org"
+  ],
+  "netUser": [
+    {
+      "id": "host",
+      "label": "Inbox host"
+    }
+  ],
   "contributes": {
-    "views": [{ "id": "inbox", "title": { "en": "Inbox", "ko": "받은 편지함" }, "placement": ["side", "pane"] }],
-    "commands": [{ "id": "telegram-inbox.fetch", "title": { "en": "Fetch Telegram inbox", "ko": "텔레그램 받은 편지함 가져오기" }, "menu": "view" }]
+    "views": [
+      {
+        "id": "inbox",
+        "title": {
+          "en": "Inbox",
+          "ko": "받은 편지함"
+        },
+        "placement": [
+          "side",
+          "pane"
+        ],
+        "toolbar": true
+      }
+    ],
+    "commands": [
+      {
+        "id": "telegram-inbox.fetch",
+        "title": {
+          "en": "Fetch Telegram inbox",
+          "ko": "텔레그램 받은 편지함 가져오기"
+        },
+        "menu": "view"
+      }
+    ],
+    "settings": {
+      "title": {
+        "en": "Telegram inbox",
+        "ko": "텔레그램 받은 편지함"
+      }
+    }
   }
 }

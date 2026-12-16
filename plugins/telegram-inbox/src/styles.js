@@ -34,6 +34,12 @@ button { cursor: pointer; }
 .settings .small { font-size: 12px; color: var(--text-muted, #666); }
 .settings input[type=text], .settings select { min-height: 34px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-control, #8886); background: var(--surface, transparent); width: 100%; }
 .settings .code { font: 600 20px/1.3 ui-monospace, Consolas, monospace; padding: 8px 12px; border: 1px dashed var(--border-strong, #8888); border-radius: 8px; width: fit-content; user-select: all; }
+.settings fieldset.box { border: 1px solid var(--border, #8884); border-radius: 8px; padding: 10px; margin: 0 auto 12px; display: grid; gap: 8px; max-width: 560px; }
+.settings label.radio { display: flex; gap: 6px; align-items: flex-start; }
+.settings .notice { border: 1px solid var(--border-strong, #8888); border-radius: 8px; padding: 8px; display: grid; gap: 8px; }
+.settings .error { color: var(--danger-text, #b91c1c); font-size: 13px; }
+.state .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.state .small { font-size: 12px; color: var(--text-muted, #666); margin-top: 6px; }
 .settings .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

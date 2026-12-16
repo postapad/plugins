@@ -14,7 +14,7 @@ const BACKOFF_BASE_MS = 30000;
 const ACK_TRIES = 4;
 
 export const SLOT = "host";
-const DEFAULT_PREFS = { origin: "", deviceName: "", autoPlace: true, intervalMin: DEFAULT_INTERVAL_MIN };
+const DEFAULT_PREFS = { mode: null, origin: "", deviceName: "", autoPlace: true, intervalMin: DEFAULT_INTERVAL_MIN };
 
 const codeOf = (err) => (err && (err.code || err.message)) || "failed";
 const clip = (s, n) => [...String(s)].slice(0, n).join("");
@@ -22,7 +22,7 @@ const clip = (s, n) => [...String(s)].slice(0, n).join("");
 export class Controller {
   /**
    * client: plugin RPC client. The host origin is the user's choice for the manifest slot "host" (net.requestOrigin).
-   * opts: { now, sleep, timers (false in tests), deviceName }.
+   * opts: { now, sleep, timers (false in tests), deviceName, passive (the settings page: pairs, but never fetches or places) }.
    */
   constructor(client, opts = {}) {
     this.client = client;
@@ -30,6 +30,8 @@ export class Controller {
     this.now = opts.now ?? (() => Date.now());
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.useTimers = opts.timers !== false;
+    this.passive = Boolean(opts.passive);
+    this.mode = "host";
     this.defaultName = opts.deviceName ?? "Postapad";
     this.prefs = { ...DEFAULT_PREFS };
     this.account = null;
@@ -79,7 +81,7 @@ export class Controller {
     const placed = await this.load("placements");
     this.placements = Array.isArray(placed) ? placed : [];
     this.emit();
-    if (this.paired) await this.refresh();
+    if (this.paired) { if (!this.passive) await this.refresh(); }
     else if (this.pending) await this.resumePair();
   }
 
@@ -90,7 +92,9 @@ export class Controller {
   }
 
   async setPrefs(patch) {
-    this.prefs = { ...this.prefs, ...patch };
+    // Another frame (the settings page) may have changed prefs, the mode in particular: merge into the stored value.
+    const stored = await this.load("prefs");
+    this.prefs = { ...this.prefs, ...(stored && typeof stored === "object" ? stored : {}), ...patch };
     await this.save("prefs", this.prefs);
     this.schedule();
     this.emit();
@@ -169,7 +173,7 @@ export class Controller {
           this.account = { ...rest, status: "paired", deviceId: r.device?.id ?? null, deviceName: r.device?.name ?? rest.deviceName, telegram: r.telegram ?? null };
           await this.save("account", this.account);
           this.emit();
-          await this._refresh();
+          if (!this.passive) await this._refresh();
           return;
         }
         this.schedulePoll();
@@ -213,6 +217,12 @@ export class Controller {
       await this.clearAccount();
       this.emit();
     });
+  }
+
+  /** How many messages wait at the host for this device (at most 100), for the "switch to Direct" question. */
+  async waitingCount() {
+    if (!this.paired) return 0;
+    try { return (await this.api().messages(0, 100)).messages.length; } catch { return 0; }
   }
 
   // -- fetching ---------------------------------------------------------------------------------
@@ -270,7 +280,7 @@ export class Controller {
 
   schedule() {
     clearTimeout(this.timer);
-    if (!this.useTimers || this.disposed || !this.paired) return;
+    if (!this.useTimers || this.disposed || !this.paired || this.passive) return;
     this.timer = setTimeout(() => this.refresh(), this.nextDelay());
   }
 
