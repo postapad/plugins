@@ -343,6 +343,7 @@ export class DirectController extends Controller {
       this.error = null;
       this.lastFetch = this.now();
       this.listening = false;
+      if (this.disposed) return "idle"; // the frame closed during the wait and gave the lease back: leave these updates, unconfirmed, for the next frame
       if (Array.isArray(updates) && updates.length) {
         this.fetching = true;
         this.emit();

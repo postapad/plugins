@@ -38,11 +38,20 @@ export async function activate(port) {
     if (k) client.emit("keys.forward", k);
   });
 
+  // When the frame closes (an update, a restart, the user closing the view) hand the poller lease back at once, so the
+  // next frame reads Telegram right away instead of waiting for the lease to run out. Ack and dedupe records stay as they are.
+  let closer = null;
+  let closing = null;
+  const release = () => { closing ??= Promise.resolve(closer?.()).catch(() => {}); return closing; };
+  window.addEventListener("pagehide", release);
+
   if (kind === "settings") {
-    await mountSettings({ client, t, ...opts });
+    const page = await mountSettings({ client, t, ...opts });
+    closer = page.close;
     return;
   }
   const session = new Session(client, opts);
+  closer = () => session.close();
   mount(session, { t, client, locale: hello.locale });
   client.handle("command.run", async ({ id }) => {
     if (id === "telegram-inbox.fetch") await session.ctl?.refresh();

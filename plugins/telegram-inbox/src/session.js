@@ -43,8 +43,18 @@ export class Session {
     } catch { /* try again at the next tick */ }
   }
 
+  /** The frame is going away: stop watching and release the poller lease so the next frame does not wait for it to run out. Safe to call twice. */
+  async close() {
+    clearInterval(this.timer);
+    this.timer = 0;
+    this.closed = true;
+    const ctl = this.ctl;
+    if (ctl) await ctl.dispose();
+  }
+
   async swap(setup) {
     const next = setup ?? (await readSetup(this.client));
+    if (this.closed) return;
     this.sig = next.sig;
     if (this.ctl) await this.ctl.dispose();
     const ctl = next.mode === "direct"

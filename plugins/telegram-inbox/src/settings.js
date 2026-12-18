@@ -216,6 +216,13 @@ export async function mountSettings({ client, t, locale, deviceName }) {
   host.onChange(onChange);
   direct.onChange(onChange);
   document.addEventListener("focusout", () => { if (dirty) setTimeout(() => { if (dirty) render(); }, 0); });
-  setInterval(() => { if (mode === "direct" && direct.pairing && !dirty) onChange(); }, 15000); // the minutes left on the code
+  const tick = setInterval(() => { if (mode === "direct" && direct.pairing && !dirty) onChange(); }, 15000); // the minutes left on the code
   render();
+  /** The frame is going away: stop the timers and release the poller lease. Safe to call twice. */
+  return {
+    close: async () => {
+      clearInterval(tick);
+      await Promise.allSettled([host.dispose(), direct.dispose()]);
+    },
+  };
 }
