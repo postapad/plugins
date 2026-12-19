@@ -12,7 +12,8 @@ export const MAX_WAITING_BYTES = 128 * 1024;
 const REFUSALS = new Set(["read-only", "failed", "not-found", "declined", "invalid"]);
 const REPLIES_MAX = 200;
 const REPLIES_DAYS = 30;
-export const LEASE_MS = 60000;
+export const LEASE_MS = 20000;      // a frame killed without events leaves the lease behind: the next frame waits at most this long
+export const HEARTBEAT_MS = 5000;   // the holder renews this often, also during a 15 s long poll
 export const PAIR_MS = 10 * 60000;
 export const MAX_WRONG = 5;
 const BACKOFF_MIN_MS = 1000;
@@ -59,6 +60,8 @@ export class DirectController extends Controller {
     this.delay = 0;
     this.fullReplied = new Set();
     this.holdsLease = false;
+    // The heartbeat has its own wait, so tests that skip every sleep do not spin it; tests that drive it pass `beatSleep`.
+    this.beatSleep = opts.beatSleep ?? (this.useTimers ? (ms) => new Promise((r) => setTimeout(r, ms)) : null);
     this.pairOnly = Boolean(opts.pairOnly); // the settings page: reads Telegram only while a pairing code is shown
     this.wantLoop = false;
     this.listening = false;  // a long-poll wait is on the way: the view says "Listening", not "Fetching"
@@ -284,7 +287,23 @@ export class DirectController extends Controller {
     try {
       const cur = await this.load("direct.poller");
       if (cur?.frame === this.frame) await this.drop("direct.poller");
-    } catch { /* best effort: a value left behind runs out after 60 s */ }
+    } catch { /* best effort: a value left behind runs out after LEASE_MS */ }
+  }
+
+  /** Renews the lease while a long poll waits, so a live holder never looks dead. Ends when the poll does. */
+  async heartbeat(poll) {
+    if (!this.beatSleep) return;
+    while (this.polling && this.pollDone === poll) {
+      await this.beatSleep(HEARTBEAT_MS);
+      if (!this.polling || this.pollDone !== poll) return;
+      try {
+        await this.enqueue(async () => {
+          if (!this.holdsLease || this.disposed) return;
+          const cur = await this.load("direct.poller");
+          if (cur?.frame === this.frame) await this.save("direct.poller", { frame: this.frame, at: this.now() });
+        });
+      } catch { /* the next beat tries again */ }
+    }
   }
 
   // -- polling ----------------------------------------------------------------------------------
@@ -329,8 +348,9 @@ export class DirectController extends Controller {
     // processing of a batch counts as fetching.
     this.listening = timeout > 0;
     this.fetching = timeout === 0;
-    this.pollDone = new Promise((resolve) => { this.finishPoll = resolve; });
+    const poll = this.pollDone = new Promise((resolve) => { this.finishPoll = resolve; });
     this.emit();
+    this.heartbeat(poll).catch(() => {});
     try {
       const offset = await this.load("direct.offset");
       let updates;

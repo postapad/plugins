@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFakePlugin } from "@postapad/plugin-api/testing";
-import { DirectController } from "../src/direct.js";
+import { DirectController, LEASE_MS } from "../src/direct.js";
 import { makeT } from "../src/i18n.js";
 import { replyLanguage } from "../src/replies.js";
 import { corpus, manifest } from "./helpers.js";
@@ -319,7 +319,7 @@ describe("crash safety", () => {
       };
       expect(await s.ctl.pollOnce()).toBe("failed");
       s.client.call = real;
-      await real("storage.delete", { key: "direct.poller", scope: "device" }); // the stopped frame's lease; a real one runs out after 60 s
+      await real("storage.delete", { key: "direct.poller", scope: "device" }); // the stopped frame's lease; a real one runs out after 20 s
       // A fresh frame reads the same device storage and Telegram sends the same updates again.
       const again = new DirectController(s.client, { timers: false, sleep: async () => {}, locale: "en" });
       await again.start();
@@ -387,8 +387,78 @@ describe("one reader per bot", () => {
     expect(await ctl.pollOnce()).toBe("idle");
     expect(ctl.state).toBe("linked");
     // A lease nobody renewed runs out.
-    await client.call("storage.set", { key: "direct.poller", value: { frame: "gone", at: Date.now() - 61000 }, scope: "device" });
+    await client.call("storage.set", { key: "direct.poller", value: { frame: "gone", at: Date.now() - 21000 }, scope: "device" });
     expect(await other.pollOnce()).toBe("ok");
+  });
+});
+
+describe("the lease after a frame dies without events", () => {
+  const mk = (client, clock, extra = {}) => {
+    const c = new DirectController(client, { timers: false, sleep: async () => {}, locale: "en", random: () => 0.5, ...extra });
+    c.now = () => clock.t;
+    return c;
+  };
+
+  it("a second instance reads within the lease time after the first was killed, not before", async () => {
+    const { client, ctl } = await linked();
+    await ctl.releaseLease();
+    const clock = { t: Date.now() };
+    const first = mk(client, clock); await first.start();
+    expect(await first.pollOnce()).toBe("ok");
+    // killed: no dispose, no release. The lease stays in storage.
+    const second = mk(client, clock); await second.start();
+    clock.t += LEASE_MS - 1000;
+    expect(await second.pollOnce()).toBe("idle");
+    clock.t += 2000;
+    expect(await second.pollOnce()).toBe("ok");
+    expect(LEASE_MS).toBeLessThanOrEqual(20000);
+  });
+
+  it("two live instances never poll at once", async () => {
+    const { client, tg, ctl } = await linked();
+    await ctl.releaseLease();
+    const clock = { t: Date.now() };
+    const a = mk(client, clock); await a.start();
+    const b = mk(client, clock); await b.start();
+    let release, started = 0;
+    tg.next.push(async () => { started += 1; await new Promise((r) => { release = r; }); });
+    const first = a.pollOnce();
+    await new Promise((r) => setTimeout(r, 10)); // a is inside its long poll
+    expect(await b.pollOnce()).toBe("idle");
+    clock.t += LEASE_MS - 1000; // still within the lease: b stays out
+    expect(await b.pollOnce()).toBe("idle");
+    release();
+    expect(await first).toBe("ok");
+    expect(started).toBe(1);
+  });
+
+  it("renews the lease during a long poll, so a live holder is never taken over", async () => {
+    const { client, tg, ctl } = await linked();
+    await ctl.releaseLease();
+    const clock = { t: Date.now() };
+    let beat; const beats = [];
+    const holder = mk(client, clock, { beatSleep: () => new Promise((r) => { beats.push(r); }) });
+    await holder.start();
+    const other = mk(client, clock); await other.start();
+    let release;
+    tg.next.push(async () => { await new Promise((r) => { release = r; }); });
+    const polling = holder.pollOnce({ timeout: 15 });
+    await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 4; i++) { // 4 x 5 s of waiting: far past the lease time
+      clock.t += 5000;
+      beat = beats.shift(); beat();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(await other.pollOnce()).toBe("idle"); // 20 s in, the lease is still the holder's
+    release();
+    expect(await polling).toBe("ok");
+  });
+
+  it("a 409 under a foreign lease stays idle, and does not halt", async () => {
+    const { ctl, tg, client } = await linked();
+    tg.next.push(async () => { await client.call("storage.set", { key: "direct.poller", value: { frame: "old-frame", at: Date.now() }, scope: "device" }); return jsonRes(409, { ok: false, error_code: 409 }); });
+    expect(await ctl.pollOnce()).toBe("idle");
+    expect(ctl.state).toBe("linked");
   });
 });
 

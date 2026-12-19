@@ -118,4 +118,22 @@ describe("plugin frames", () => {
     await fire("pagehide");
     expect(lease(f.host)).toBeUndefined();
   });
+
+  it("a frame killed without events leaves its lease, and the next frame reads once it ran out", async () => {
+    installDom();
+    const old = frame("background");
+    await old.start();
+    await until(() => lease(old.host));
+    const left = lease(old.host); // the killed frame never gets pagehide
+    let calls = 0;
+    const next = frame("background", {
+      deviceStorage: { ...linked, "direct.poller": { frame: left.frame, at: Date.now() - 21000 } },
+      fetch: async () => { calls += 1; return json({ ok: true, result: [] }); },
+    });
+    await next.start();
+    await until(() => calls > 0);
+    expect(lease(next.host).frame).not.toBe(left.frame);
+    await fire("pagehide");
+  });
 });
+
