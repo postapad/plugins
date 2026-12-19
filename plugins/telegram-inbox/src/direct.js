@@ -273,6 +273,8 @@ export class DirectController extends Controller {
     await this.save("direct.poller", { frame: this.frame, at: this.now() });
     const back = await this.load("direct.poller");
     this.holdsLease = back?.frame === this.frame;
+    // The frame closed while the lease was being taken: give it straight back, so a closed frame never keeps it.
+    if (this.disposed && this.holdsLease) { await this.releaseLease(); return false; }
     return this.holdsLease;
   }
 
@@ -389,6 +391,8 @@ export class DirectController extends Controller {
       while (this.running && !this.disposed) {
         let r = "failed";
         try { r = await this.pollOnce(); } catch (err) { this.error = codeOf(err); this.delay = this.backoffMs(); }
+        // Another frame (the hidden background one, while this view is open) holds the lease: show what it has stored.
+        if (r === "idle" && !this.holdsLease) await this.followOthers().catch(() => {});
         let wait = r === "ok" ? 500 : Math.max(this.delay, r === "idle" ? 5000 : 0);
         if (r === "halted") wait = 5000;
         await this.sleep(wait);
@@ -396,6 +400,14 @@ export class DirectController extends Controller {
     } finally {
       this.running = false;
     }
+  }
+
+  /** Picks up the waiting messages another frame stored (or removed), and tells the view only when the list changed. */
+  async followOthers() {
+    if (this.polling || this.disposed) return;
+    const before = this.items.map((i) => i.id).join();
+    await this.enqueue(() => this.syncItems());
+    if (this.items.map((i) => i.id).join() !== before) this.emit();
   }
 
   /** "Fetch now": reads the waiting messages from disk, and asks Telegram once without waiting (unless a poll is on the way). */

@@ -76,6 +76,26 @@ async function linked(opts) {
   return s;
 }
 
+describe("following another frame", () => {
+  it("shows messages the background frame stored while this frame does not hold the lease, and tells the view once", async () => {
+    const s = await linked();
+    const bg = new DirectController(s.client, { timers: false, sleep: async () => {}, locale: "en", random: () => 0.5 });
+    await bg.start();
+    await s.ctl.releaseLease();
+    s.tg.add({ text: "while the view was closed" });
+    expect(await bg.pollOnce()).toBe("ok"); // the background frame holds the lease now
+    expect(s.ctl.items).toEqual([]);
+    expect(await s.ctl.pollOnce()).toBe("idle");
+    let changes = 0;
+    s.ctl.listeners.add(() => { changes += 1; });
+    await s.ctl.followOthers();
+    expect(s.ctl.items.map((i) => i.message.text)).toEqual(["while the view was closed"]);
+    expect(changes).toBe(1);
+    await s.ctl.followOthers();
+    expect(changes).toBe(1); // nothing new: the view is not redrawn
+  });
+});
+
 describe("token", () => {
   it("makes no request for a token of the wrong shape", async () => {
     const { ctl, tg } = await setup();

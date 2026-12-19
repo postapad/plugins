@@ -39,7 +39,7 @@ const linked = {
   prefs: { mode: "direct" }, "direct.token": "123456:ABCdefGHIjklMNOpqrsTUVwxyz0123456789",
   "direct.bot": { id: 42, username: "mybot" }, "direct.owner": { userId: 7, name: "Ada", username: "ada" },
 };
-const surfaceOf = (kind) => (kind === "settings" ? { kind: "settings" } : { kind: "view", id: "inbox", placement: "sidebar" });
+const surfaceOf = (kind) => (kind === "settings" ? { kind: "settings" } : kind === "background" ? { kind: "background" } : { kind: "view", id: "inbox", placement: "sidebar" });
 
 function frame(kind, over = {}) {
   const host = new FakeHost({
@@ -84,6 +84,31 @@ describe("plugin frames", () => {
     await fire("pagehide"); // idempotent
     expect(lease(f.host)).toBeUndefined();
     expect(f.host.deviceData()["direct.offset"]).toBe(ack);
+  });
+
+  it("the background frame reads Telegram in Direct mode with no view open, and gives the lease back when it closes", async () => {
+    installDom();
+    let calls = 0;
+    const f = frame("background", { fetch: async () => { calls += 1; return json({ ok: true, result: [] }); } });
+    await f.start();
+    await until(() => lease(f.host) && calls > 0);
+    await fire("pagehide");
+    expect(lease(f.host)).toBeUndefined();
+  });
+
+  it("the background frame stays quiet in Bot host mode", async () => {
+    installDom();
+    let calls = 0;
+    const f = frame("background", {
+      deviceStorage: { ...linked, prefs: { mode: "host" } },
+      fetch: async () => { calls += 1; return json({ ok: true, result: [] }); },
+    });
+    await f.start();
+    await tick();
+    await tick();
+    expect(calls).toBe(0);
+    expect(lease(f.host)).toBeUndefined();
+    await fire("pagehide");
   });
 
   it("a closing settings page gives its lease back too", async () => {

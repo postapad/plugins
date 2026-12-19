@@ -19,7 +19,9 @@ export async function readSetup(client) {
 }
 
 export class Session {
-  constructor(client, { locale, deviceName }) {
+  /** `directOnly`: the hidden background frame, which reads Telegram in Direct mode and does nothing in Bot host mode. */
+  constructor(client, { locale, deviceName, directOnly = false }) {
+    this.directOnly = directOnly;
     this.client = client;
     this.locale = locale;
     this.deviceName = deviceName;
@@ -57,6 +59,8 @@ export class Session {
     if (this.closed) return;
     this.sig = next.sig;
     if (this.ctl) await this.ctl.dispose();
+    this.ctl = null;
+    if (this.directOnly && next.mode !== "direct") return;
     const ctl = next.mode === "direct"
       ? new DirectController(this.client, { deviceName: this.deviceName, locale: this.locale })
       : new Controller(this.client, { deviceName: this.deviceName });
